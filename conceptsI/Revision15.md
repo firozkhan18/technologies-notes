@@ -819,3 +819,187 @@ Single success status message
 ## User created or updated successfully
 
  Copy status message
+
+ ---
+ Here are some hands-on Spring Boot assessments similar to your user creation/update implementation. They focus on JPA, optimistic locking, pessimistic locking, validation, transactions, concurrency, and exception handling.
+
+## 1. Beginner assessments
+
+| # | Assessment | Key concepts |
+| --- | --- | --- |
+| 1 | Employee CRUD with validation | REST, JPA, DTO, Bean Validation |
+| 2 | Product management with duplicate SKU prevention | Unique constraints, validation |
+| 3 | Bank account creation and balance update | Transactions, JPA |
+| 4 | Inventory management | Entity relationships, CRUD |
+| 5 | Customer management with email validation | DTO, exception handling |
+
+## 2. Intermediate assessments
+
+| # | Assessment | Key concepts |
+| --- | --- | --- |
+| 6 | Bank transfer between two accounts | `@Transactional`, rollback |
+| 7 | Product stock reservation | Pessimistic locking |
+| 8 | Employee salary updates | Optimistic locking |
+| 9 | Order processing with concurrent requests | Locking, transaction isolation |
+| 10 | Coupon redemption with limited usage | Concurrency, atomic updates |
+| 11 | Ticket booking system | Pessimistic locking |
+| 12 | Wallet debit and credit | Transaction consistency |
+
+## 3. Advanced assessments
+
+| # | Assessment | Key concepts |
+| --- | --- | --- |
+| 13 | E-commerce inventory reservation | Optimistic + pessimistic locking |
+| 14 | Flash sale with limited stock | High concurrency |
+| 15 | Seat booking system | Row-level locking, deadlocks |
+| 16 | Payment processing with idempotency | Idempotency keys, transactions |
+| 17 | Distributed order processing | Kafka, Saga pattern |
+| 18 | Multi-warehouse inventory management | Lock ordering, isolation |
+| 19 | Job scheduling with multiple workers | Database locking |
+| 20 | Concurrent wallet transactions | Deadlock prevention |
+
+# 4. Practical assessment: Inventory management with locking
+
+Recommended next assessment Intermediate
+
+Inventory Control: Methods, Best Practices & Systems That Work
+
+[coastapp.com](<https://coastapp.com/blog/inventory-control/?utm_source=chatgpt.com>)
+
+Business requirement:
+
+Build a Spring Boot inventory management system where multiple customers can purchase the same product simultaneously.
+
+### Database table
+
+`products`
+
+| Column | Type |
+| --- | --- |
+| id | BIGINT |
+| name | VARCHAR |
+| sku | VARCHAR |
+| available\_stock | INTEGER |
+| version | BIGINT |
+
+### Assessment requirements
+
+1. Create a product with validation.
+2. Update product details using optimistic locking.
+3. Reserve product stock using pessimistic locking.
+4. Prevent stock from becoming negative.
+5. Prevent duplicate SKU creation.
+6. Roll back the transaction if stock is insufficient.
+7. Handle concurrent purchase requests.
+8. Return appropriate HTTP status codes.
+
+### API requirements
+
+| Method | Endpoint | Function |
+| --- | --- | --- |
+| POST | `/api/products` | Create product |
+| GET | `/api/products/{id}` | Get product |
+| PUT | `/api/products/optimistic/{id}` | Update with optimistic locking |
+| POST | `/api/products/{id}/reserve` | Reserve stock with pessimistic locking |
+| GET | `/api/products` | List products |
+
+### Example reserve request
+
+json
+
+```json
+{
+  "quantity": 5
+}
+```
+
+Expected response:
+
+json
+
+```json
+{
+  "message": "Stock reserved successfully"
+}
+```
+
+### Concurrency challenge
+
+Assume:
+
+- Available stock = 10
+- Customer A requests 7 units.
+- Customer B requests 5 units.
+- Both requests arrive simultaneously.
+
+Question: How will you ensure that the total reserved quantity never exceeds 10?
+
+# 5. More real-world assessments
+
+SERVIO POS InfoDisplay - module for the customer screen | Expert Solution
+
+Assessment 2: Movie ticket booking
+
+Implement seat reservation with pessimistic locking.
+
+- Prevent double booking.
+- Handle concurrent seat requests.
+- Implement booking expiration.
+
+Modern Transfer Money App UI by Atif Nadeem on Dribbble
+
+Assessment 3: Banking transaction
+
+Implement money transfers between accounts.
+
+- Debit and credit.
+- Transaction rollback.
+- Prevent concurrent balance corruption.
+- Deadlock handling.
+
+– DI ĐỘNG 3 TỐT
+
+Assessment 4: Flash sale
+
+Implement limited-stock product purchasing.
+
+- Handle 1,000 concurrent requests.
+- Avoid overselling.
+- Implement idempotency.
+- Optimize database contention.
+
+## 6. Choose your next assessment
+
+Difficulty
+
+Beginner
+
+Intermediate Intermediate
+
+Advanced (production-level)
+
+Assessment topic
+
+Inventory management Inventory management
+
+Banking and money transfer
+
+Movie ticket booking
+
+E-commerce order processing
+
+Flash sale and stock reservation
+
+Employee management
+
+What should I provide?
+
+Only assessment questions
+
+Complete coding assessment with solution Complete coding assessment with solution
+
+Interview questions with answers
+
+Hands-on tasks with test cases
+
+ Generate assessment
