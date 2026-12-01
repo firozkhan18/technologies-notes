@@ -974,4 +974,1667 @@ Questions:
 I can also provide the complete Spring Boot code solution for this scenario.
 
 ---
+# Q2. Kafka Consumer Lag – Intermediate Interview Answer
 
+This is a very common Kafka production scenario. The interviewer wants to understand whether you can identify a consumer performance bottleneck, troubleshoot database slowness, and scale consumers without overloading downstream systems.
+
+Let's understand it step by step.
+
+## 1. What is Consumer Lag?
+
+Consumer Lag is the difference between the latest offset produced by Kafka and the offset that a consumer has processed or committed.
+
+In simple terms, it means how many messages are waiting to be consumed.
+
+Formula:
+
+$$
+Consumer\ Lag = Latest\ Offset - Consumer\ Offset
+$$
+
+Example:
+
+- Producer sends 50,000 messages/minute.
+- Consumer processes 20,000 messages/minute.
+- 30,000 messages/minute remain unprocessed.
+
+Kafka consumer lag
+
+Incoming messages
+
+50,000/min
+
+Processed
+
+20,000/min
+
+Unprocessed growth
+
+30,000/min
+
+# +30,000/min
+
+Assuming constant throughput and no other consumers.
+
+## 2. Why is Consumer Lag Increasing?
+
+The producer is generating messages faster than the consumer can process them.
+
+In this scenario, the primary suspect is slow database responses.
+
+Possible reasons:
+
+1. Slow database queries: Queries take longer due to missing indexes or inefficient SQL.
+2. Database connection pool exhaustion: All available connections are occupied.
+3. Insufficient consumer instances: Not enough processing capacity.
+4. Slow business logic: Heavy calculations or external API calls.
+5. Synchronous processing: Each message waits for the previous database operation.
+6. Insufficient Kafka partitions: Limits the maximum number of active consumers in a consumer group.
+
+For example:
+
+If processing one message takes 3 milliseconds, processing 50,000 messages per minute may require significantly more parallel processing capacity than currently available.
+
+## 3. How Would You Troubleshoot This Issue?
+
+I would follow a systematic approach.
+
+Step 1: Check consumer lag
+
+Use Kafka consumer group monitoring:
+
+bash
+
+```bash
+kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 \
+  --describe \
+  --group order-consumer-group
+```
+
+Check:
+
+- Current offset
+- Log end offset
+- Consumer lag
+- Partition-wise lag
+
+Step 2: Check application performance
+
+Use Spring Boot Actuator and Micrometer.
+
+Monitor:
+
+- Message processing time
+- Messages consumed per second
+- Consumer error rate
+- JVM heap usage
+- CPU utilization
+- Thread utilization
+
+Step 3: Check database performance
+
+I would investigate:
+
+- Slow SQL queries.
+- Missing database indexes.
+- Connection pool exhaustion.
+- Database CPU and memory.
+- Database lock contention.
+- Query execution time.
+
+Step 4: Check Kafka infrastructure
+
+Verify:
+
+- Number of partitions.
+- Number of consumers.
+- Consumer rebalancing.
+- Broker health.
+- Consumer failures and retries.
+
+Step 5: Identify the bottleneck
+
+If Kafka is healthy but database operations are slow, increasing consumers alone may make the problem worse.
+
+## 4. Would You Increase the Number of Consumers?
+
+Yes, but only after checking Kafka partitions and database capacity.
+
+Kafka has an important rule:
+
+One partition can be assigned to only one consumer within a consumer group at a time.
+
+For example:
+
+Example: 6 Kafka partitions
+
+## P1
+
+Assigned
+
+## P2
+
+Assigned
+
+## P3
+
+Assigned
+
+## P4
+
+Assigned
+
+## P5
+
+Assigned
+
+## P6
+
+Assigned
+
+3 consumers
+
+2 partitions each
+
+6 consumers
+
+1 partition each
+
+8 consumers
+
+2 idle
+
+I would increase consumers gradually and monitor database performance.
+
+For example:
+
+- Start with 3 consumers.
+- Increase to 4 or 5.
+- Monitor database connections and query latency.
+- Continue only if throughput improves without overloading the database.
+
+Adding consumers beyond the partition count will not increase parallelism within that consumer group.
+
+## 5. How Would You Prevent Consumers from Overloading the Database?
+
+This is one of the most important parts of the interview question.
+
+I would implement the following strategies.
+
+### A. Batch database operations
+
+Instead of inserting one record at a time, process messages in batches.
+
+For example:
+
+java
+
+```java
+List<Order> orders = new ArrayList<>();
+
+for (ConsumerRecord<String, String> record : records) {
+    orders.add(convertToOrder(record.value()));
+}
+
+orderRepository.saveAll(orders);
+```
+
+This can reduce database round trips, although the optimal batch size depends on the database and transaction cost.
+
+### B. Configure connection pooling
+
+Use HikariCP to control the number of database connections.
+
+properties
+
+```properties
+spring.datasource.hikari.maximum-pool-size=20
+spring.datasource.hikari.minimum-idle=5
+spring.datasource.hikari.connection-timeout=30000
+```
+
+This prevents too many concurrent connections from overwhelming the database.
+
+### C. Implement rate limiting
+
+Control how many messages are processed within a given time.
+
+For example, if the database can safely handle 300 inserts per second, limit consumer processing accordingly.
+
+### D. Implement retry with exponential backoff
+
+If the database temporarily fails, retry after increasing intervals.
+
+Example:
+
+- First retry: 1 second.
+- Second retry: 2 seconds.
+- Third retry: 4 seconds.
+
+Avoid infinite retries and use a Dead Letter Topic (DLT) for messages that cannot be processed.
+
+### E. Use circuit breaker
+
+Using Resilience4j, temporarily stop sending requests to the database when it becomes unhealthy.
+
+This prevents cascading failures.
+
+## 6. What Kafka and Spring Boot Configurations Would You Change?
+
+### Kafka consumer configuration
+
+properties
+
+```properties
+spring.kafka.consumer.bootstrap-servers=localhost:9092
+
+spring.kafka.consumer.group-id=order-consumer-group
+
+spring.kafka.consumer.enable-auto-commit=false
+
+spring.kafka.consumer.auto-offset-reset=earliest
+
+spring.kafka.consumer.max-poll-records=100
+
+spring.kafka.listener.ack-mode=manual
+
+spring.kafka.consumer.properties.max.poll.interval.ms=300000
+
+spring.kafka.consumer.properties.session.timeout.ms=45000
+
+spring.kafka.consumer.properties.heartbeat.interval.ms=15000
+```
+
+Why these configurations?
+
+| Configuration | Purpose |
+| --- | --- |
+| enable-auto-commit=false | Control offset commits |
+| max-poll-records=100 | Limit records returned per poll |
+| max.poll.interval.ms | Allow sufficient processing time |
+| ack-mode=manual | Commit after successful processing |
+| session.timeout.ms | Detect failed consumers |
+| heartbeat.interval.ms | Maintain consumer group membership |
+
+Note: The batch size should be tuned based on processing time and memory. The poll interval must accommodate the longest expected processing cycle.
+
+### Spring Boot listener concurrency
+
+java
+
+```java
+@KafkaListener(
+    topics = "orders",
+    groupId = "order-consumer-group",
+    concurrency = "3"
+)
+public void consume(String message) {
+
+    // Process message
+    // Validate order
+    // Save to database
+}
+```
+
+Here, concurrency is set to 3.
+
+I would increase this gradually after checking partition count and database capacity.
+
+### Configure batch listener
+
+properties
+
+```properties
+spring.kafka.listener.type=batch
+spring.kafka.consumer.max-poll-records=100
+```
+
+Example:
+
+java
+
+```java
+@KafkaListener(
+    topics = "orders",
+    groupId = "order-consumer-group"
+)
+public void consumeBatch(List<String> messages) {
+
+    List<Order> orders = messages.stream()
+            .map(this::convertToOrder)
+            .toList();
+
+    orderRepository.saveAll(orders);
+}
+```
+
+This allows multiple messages to be processed together.
+
+Remember to configure appropriate batch acknowledgement and error handling so that failed records are not accidentally lost.
+
+## 7. How Would You Handle Continuous Consumer Lag?
+
+I would implement a combination of:
+
+| Strategy | Benefit |
+| --- | --- |
+| Increase partitions | More parallelism |
+| Increase consumers | Higher processing capacity |
+| Batch processing | Fewer database round trips |
+| Connection pooling | Controlled DB connections |
+| Rate limiting | Protect database |
+| Retry with backoff | Handle temporary failures |
+| Dead Letter Topic | Isolate failed messages |
+| Monitoring and alerts | Detect lag early |
+
+I would also make database writes idempotent to prevent duplicate records when messages are retried.
+
+## 8. Final Interview Answer (What You Should Actually Say)
+
+Here is a concise answer you can give directly in an interview:
+
+"Consumer lag occurs when Kafka consumers are unable to process messages at the same speed at which producers publish them.
+
+In this scenario, the producer generates 50,000 messages per minute, while the consumer processes only 20,000. Therefore, lag increases by approximately 30,000 messages per minute.
+
+First, I would monitor consumer lag using Kafka consumer group commands and identify whether the bottleneck is Kafka, application processing, or the database.
+
+Since the database is responding slowly, I would check slow queries, missing indexes, connection pool exhaustion, and database CPU utilization.
+
+I would not blindly increase the number of consumers because additional consumers could overload the database further.
+
+Instead, I would check the partition count, optimize database queries, implement batch processing, configure HikariCP connection pooling, and introduce rate limiting.
+
+I would also configure manual offset commits, retry with exponential backoff, and a Dead Letter Topic for failed messages.
+
+Finally, I would gradually increase consumer concurrency while monitoring throughput, database performance, and consumer lag.
+
+My goal would be to balance Kafka consumption speed with the database's processing capacity."
+
+## 9. Important Follow-up Interview Questions
+
+Practice these because interviewers frequently ask them after this scenario.
+
+1. What happens if a consumer crashes before committing the offset?
+2. What is the difference between `max.poll.records` and `fetch.max.bytes`?
+3. What happens if consumer concurrency is greater than the partition count?
+4. How do you avoid duplicate database inserts when Kafka retries a message?
+5. What is the difference between manual and automatic offset commits?
+6. How do you implement a Dead Letter Topic in Spring Kafka?
+7. What happens if database processing takes longer than `max.poll.interval.ms`?
+8. How would you scale Kafka consumers in Kubernetes?
+
+My recommendation: Pay special attention to questions 3, 4, 6, and 7. They test practical Kafka and Spring Boot production knowledge.
+
+I can also walk you through a complete Spring Boot Kafka Consumer implementation with batch processing, HikariCP, manual acknowledgement, retry, DLT, and database protection for this exact 50,000 messages/minute scenario.
+
+---
+
+# Kafka Consumer Lag – Follow-up Answers + Complete Spring Boot Code
+
+Let's build this as a practical production-style Spring Boot application.
+
+We'll cover two things:
+
+1. Answers to all 8 follow-up interview questions.
+2. Complete Spring Boot Kafka consumer implementation with PostgreSQL, batch processing, manual acknowledgement, retry, Dead Letter Topic (DLT), and database connection pooling.
+
+Scenario:
+
+- Producer throughput: 50,000 messages/minute.
+- Consumer throughput: 20,000 messages/minute.
+- Incoming messages: approximately 833/second.
+- Current processing capacity: approximately 333/second.
+- Lag growth: approximately 500 messages/second.
+
+The objective is to increase processing capacity while protecting the database.
+
+# Part 1. Answers to follow-up interview questions
+
+## Q1. What happens if a consumer crashes before committing the offset?
+
+Kafka tracks the consumer's committed offset.
+
+Suppose:
+
+- Consumer reads messages 101–110.
+- It successfully processes messages 101–105.
+- Consumer crashes before committing the offset.
+- The last committed offset was 101.
+
+When another consumer takes over the partition, it starts reading from the last committed offset.
+
+Some messages may be processed again.
+
+This creates a possibility of duplicate processing.
+
+How do you solve it?
+
+- Disable automatic offset commits.
+- Commit offsets only after successful processing.
+- Make database operations idempotent.
+- Use a unique message ID or business key.
+- Use database constraints to prevent duplicate inserts.
+
+Example:
+
+java
+
+```java
+@Transactional
+public void saveOrder(Order order) {
+    if (!repository.existsById(order.getOrderId())) {
+        repository.save(order);
+    }
+}
+```
+
+For stronger protection, enforce a unique database constraint and use an atomic insert/upsert rather than relying only on the existence check.
+
+Interview answer: Kafka generally provides at-least-once processing when using manual commits appropriately. Therefore, I make database operations idempotent to handle duplicate messages.
+
+## Q2. Difference between max.poll.records and fetch.max.bytes?
+
+| Configuration | Purpose |
+| --- | --- |
+| max.poll.records | Maximum number of records returned by one poll |
+| fetch.max.bytes | Maximum amount of data fetched across partitions per fetch request |
+
+Example:
+
+properties
+
+```properties
+spring.kafka.consumer.max-poll-records=100
+spring.kafka.consumer.properties.fetch.max.bytes=52428800
+```
+
+Here:
+
+- A poll returns at most 100 records.
+- The fetch response target is 50 MB.
+
+Important: `fetch.max.bytes` is not an absolute guarantee that the broker will never return a larger response. Kafka can return an oversized first record batch to ensure progress.
+
+Interview answer: `max.poll.records` controls record count, while `fetch.max.bytes` controls the fetch response size in bytes.
+
+## Q3. What happens if consumer concurrency is greater than partition count?
+
+Suppose:
+
+- Kafka partitions = 3.
+- Consumer concurrency = 6.
+
+Only three consumers can actively receive partitions in that consumer group. The remaining three consumers will be idle.
+
+Example: 3 partitions and 6 consumers
+
+P1
+
+Active
+
+C1
+
+P2
+
+Active
+
+C2
+
+P3
+
+Active
+
+C3
+
+C4
+
+Idle
+
+C5
+
+Idle
+
+C6
+
+Idle
+
+Solution: Increase partition count if more parallelism is required, while considering ordering requirements and database capacity.
+
+## Q4. How do you avoid duplicate database inserts when Kafka retries a message?
+
+Use idempotency.
+
+For example, every order message contains a unique `orderId`.
+
+Database table:
+
+sql
+
+```sql
+CREATE TABLE orders (
+    order_id VARCHAR(100) PRIMARY KEY,
+    customer_name VARCHAR(150),
+    amount DECIMAL(12,2)
+);
+```
+
+Use PostgreSQL upsert:
+
+sql
+
+```sql
+INSERT INTO orders(order_id, customer_name, amount)
+VALUES (?, ?, ?)
+ON CONFLICT (order_id) DO NOTHING;
+```
+
+This ensures the same order ID is not inserted twice.
+
+Interview answer: I use a unique business key, database constraints, and idempotent operations to handle Kafka's at-least-once delivery behavior.
+
+## Q5. Difference between manual and automatic offset commits?
+
+| Automatic commit | Manual commit |
+| --- | --- |
+| Kafka commits offsets automatically | Application controls acknowledgement |
+| Easier to configure | More control |
+| Risk of committing before processing completes | Can acknowledge after successful processing |
+| Less suitable for critical database workflows | Useful for controlled processing |
+
+Configuration:
+
+properties
+
+```properties
+spring.kafka.consumer.enable-auto-commit=false
+spring.kafka.listener.ack-mode=manual
+```
+
+Example:
+
+java
+
+```java
+@KafkaListener(topics = "orders")
+public void consume(
+        String message,
+        Acknowledgment acknowledgment) {
+
+    orderService.process(message);
+
+    acknowledgment.acknowledge();
+}
+```
+
+If processing fails, do not acknowledge the message.
+
+## Q6. How do you implement Dead Letter Topic (DLT) in Spring Kafka?
+
+A DLT stores messages that could not be processed successfully after the configured retry attempts.
+
+Example flow:
+
+orders topic
+
+Kafka consumer
+
+Process database operation
+
+SuccessCommit offset
+
+FailureRetry
+
+DLT
+
+Spring Kafka provides `DefaultErrorHandler` and `DeadLetterPublishingRecoverer`.
+
+We'll implement this in the complete code below.
+
+## Q7. What happens if database processing takes longer than max.poll.interval.ms?
+
+Kafka considers the consumer unresponsive if it does not call `poll()` within the configured maximum poll interval.
+
+For example:
+
+properties
+
+```properties
+spring.kafka.consumer.properties.max.poll.interval.ms=300000
+```
+
+This is five minutes.
+
+If processing takes longer than five minutes:
+
+- Consumer can leave the consumer group.
+- Kafka may trigger a rebalance.
+- Partitions may be assigned to other consumers.
+- Duplicate processing may occur.
+
+Solution:
+
+- Reduce processing time.
+- Use batch database operations.
+- Tune `max.poll.records`.
+- Configure `max.poll.interval.ms` based on worst-case processing time.
+- Avoid unbounded processing inside the listener.
+
+## Q8. How would you scale Kafka consumers in Kubernetes?
+
+I would scale consumers using:
+
+1. Multiple application replicas.
+2. Kafka partitions.
+3. Consumer lag monitoring.
+4. Horizontal Pod Autoscaler (HPA) or Kafka-lag-based autoscaling.
+5. Database connection limits.
+
+Example:
+
+yaml
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-consumer
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: order-consumer
+  template:
+    metadata:
+      labels:
+        app: order-consumer
+    spec:
+      containers:
+        - name: consumer
+          image: order-consumer:latest
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "1Gi"
+```
+
+Important: More pods do not automatically mean higher throughput. Total active consumers are still constrained by partition count, and database capacity must be considered.
+
+# Part 2. Complete Spring Boot Kafka Consumer Code
+
+## 1. Technology stack
+
+We'll use:
+
+| Technology | Purpose |
+| --- | --- |
+| Java 17 | Programming language |
+| Spring Boot 3.4 | Application framework |
+| Spring Kafka | Kafka integration |
+| PostgreSQL | Database |
+| HikariCP | Database connection pooling |
+| JdbcTemplate | Batch database inserts |
+| Jackson | JSON conversion |
+| Kafka DLT | Failed message handling |
+| Micrometer | Monitoring |
+
+### Project structure
+
+kafka-consumer-app
+
+src/main/java/com/example/kafka
+
+config/KafkaConsumerConfig.java
+
+config/KafkaErrorConfig.java
+
+controller/OrderController.java
+
+dto/OrderMessage.java
+
+entity/Order.java
+
+listener/OrderConsumer.java
+
+service/OrderService.java
+
+repository/OrderRepository.java
+
+KafkaConsumerApplication.java
+
+src/main/resources
+
+application.properties
+
+pom.xml
+
+docker-compose.yml
+
+## 2. Maven dependencies
+
+pom.xml
+
+xml
+
+```xml
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.4.12</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>kafka-consumer-app</artifactId>
+    <version>1.0.0</version>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <dependencies>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
+```
+
+## 3. Application configuration
+
+application.properties
+
+properties
+
+```properties
+
+spring.application.name=kafka-consumer-app
+
+# Kafka configuration
+spring.kafka.bootstrap-servers=localhost:9092
+
+spring.kafka.consumer.group-id=order-consumer-group
+spring.kafka.consumer.enable-auto-commit=false
+spring.kafka.consumer.auto-offset-reset=earliest
+
+# Batch processing
+spring.kafka.consumer.max-poll-records=100
+
+spring.kafka.consumer.properties.max.poll.interval.ms=300000
+spring.kafka.consumer.properties.session.timeout.ms=45000
+spring.kafka.consumer.properties.heartbeat.interval.ms=15000
+
+spring.kafka.listener.type=batch
+spring.kafka.listener.ack-mode=manual_immediate
+spring.kafka.listener.concurrency=3
+
+# Producer configuration for DLT
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+
+# Database configuration
+spring.datasource.url=jdbc:postgresql://localhost:5432/orderdb
+spring.datasource.username=postgres
+spring.datasource.password=postgres
+spring.datasource.driver-class-name=org.postgresql.Driver
+
+# Hikari connection pool
+spring.datasource.hikari.maximum-pool-size=15
+spring.datasource.hikari.minimum-idle=5
+spring.datasource.hikari.connection-timeout=30000
+spring.datasource.hikari.idle-timeout=600000
+spring.datasource.hikari.max-lifetime=1800000
+
+# Actuator
+management.endpoints.web.exposure.include=health,info,metrics,prometheus
+management.endpoint.health.show-details=always
+```
+
+Important: We use 3 consumer threads and a maximum database pool size of 15.
+
+The pool size is shared across all threads in the application. It must also account for other database users and application workloads.
+
+## 4. Main application class
+
+KafkaConsumerApplication.java
+
+java
+
+```java
+
+package com.example.kafka;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class KafkaConsumerApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+            KafkaConsumerApplication.class, args
+        );
+    }
+}
+```
+
+## 5. Create Order DTO
+
+dto/OrderMessage.java
+
+java
+
+```java
+
+package com.example.kafka.dto;
+
+import java.math.BigDecimal;
+
+public record OrderMessage(
+    String orderId,
+    String customerName,
+    BigDecimal amount
+) {}
+```
+
+Example Kafka message:
+
+json
+
+```json
+{
+  "orderId": "ORD101",
+  "customerName": "Rahul",
+  "amount": 2500.00
+}
+```
+
+## 6. Create database table
+
+PostgreSQL SQL
+
+sql
+
+```sql
+
+CREATE DATABASE orderdb;
+
+CREATE TABLE orders (
+    order_id VARCHAR(100) PRIMARY KEY,
+    customer_name VARCHAR(150) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+The primary key ensures duplicate order IDs cannot be inserted.
+
+## 7. Repository layer
+
+repository/OrderRepository.java
+
+We'll use `JdbcTemplate` for efficient batch insertion.
+
+java
+
+```java
+
+package com.example.kafka.repository;
+
+import com.example.kafka.dto.OrderMessage;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public class OrderRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public OrderRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public void saveAll(List<OrderMessage> orders) {
+
+        String sql = """
+            INSERT INTO orders
+            (order_id, customer_name, amount)
+            VALUES (?, ?, ?)
+            ON CONFLICT (order_id) DO NOTHING
+            """;
+
+        jdbcTemplate.batchUpdate(
+            sql,
+            orders,
+            100,
+            (ps, order) -> {
+                ps.setString(1, order.orderId());
+                ps.setString(2, order.customerName());
+                ps.setBigDecimal(3, order.amount());
+            }
+        );
+    }
+}
+```
+
+Why JdbcTemplate batchUpdate?
+
+Instead of making 100 individual database calls, we execute a batch of records.
+
+This reduces database round trips and improves throughput.
+
+## 8. Service layer
+
+service/OrderService.java
+
+java
+
+```java
+
+package com.example.kafka.service;
+
+import com.example.kafka.dto.OrderMessage;
+import com.example.kafka.repository.OrderRepository;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+public class OrderService {
+
+    private final OrderRepository orderRepository;
+
+    public OrderService(OrderRepository orderRepository) {
+        this.orderRepository = orderRepository;
+    }
+
+    @Transactional
+    public void processOrders(List<OrderMessage> orders) {
+
+        if (orders == null || orders.isEmpty()) {
+            return;
+        }
+
+        orderRepository.saveAll(orders);
+
+        System.out.println(
+            "Successfully processed batch: " + orders.size()
+        );
+    }
+}
+```
+
+The transaction ensures the batch is committed as a unit.
+
+If a database operation fails, the transaction rolls back and the listener can retry the batch.
+
+## 9. Kafka consumer configuration
+
+config/KafkaConsumerConfig.java
+
+java
+
+```java
+
+package com.example.kafka.config;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.common.serialization.StringDeserializer;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+
+import java.util.Map;
+
+@Configuration
+public class KafkaConsumerConfig {
+
+    @Bean
+    public ConsumerFactory<String, String> consumerFactory(
+            KafkaProperties kafkaProperties) {
+
+        Map<String, Object> props =
+                kafkaProperties.buildConsumerProperties();
+
+        props.put(
+            ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class
+        );
+
+        props.put(
+            ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class
+        );
+
+        props.put(
+            ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG,
+            false
+        );
+
+        return new DefaultKafkaConsumerFactory<>(props);
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String>
+            kafkaListenerContainerFactory(
+                ConsumerFactory<String, String> consumerFactory) {
+
+        ConcurrentKafkaListenerContainerFactory<String, String>
+                factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+
+        factory.setConsumerFactory(consumerFactory);
+
+        factory.setBatchListener(true);
+
+        factory.setConcurrency(3);
+
+        factory.getContainerProperties()
+                .setAckMode(
+                    org.springframework.kafka.listener
+                        .ContainerProperties.AckMode.MANUAL_IMMEDIATE
+                );
+
+        return factory;
+    }
+}
+```
+
+This configuration creates three concurrent consumer threads, with batch consumption enabled.
+
+## 10. Kafka consumer listener
+
+listener/OrderConsumer.java
+
+java
+
+```java
+
+package com.example.kafka.listener;
+
+import com.example.kafka.dto.OrderMessage;
+import com.example.kafka.service.OrderService;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
+
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+
+@Component
+public class OrderConsumer {
+
+    private final OrderService orderService;
+    private final ObjectMapper objectMapper;
+
+    public OrderConsumer(
+            OrderService orderService,
+            ObjectMapper objectMapper) {
+
+        this.orderService = orderService;
+        this.objectMapper = objectMapper;
+    }
+
+    @KafkaListener(
+        topics = "orders",
+        groupId = "order-consumer-group",
+        containerFactory = "kafkaListenerContainerFactory"
+    )
+    public void consume(
+            List<String> messages,
+            Acknowledgment acknowledgment) throws Exception {
+
+        List<OrderMessage> orders = messages.stream()
+            .map(this::convertMessage)
+            .toList();
+
+        // Process the complete batch
+        orderService.processOrders(orders);
+
+        // Acknowledge only after successful DB transaction
+        acknowledgment.acknowledge();
+
+        System.out.println(
+            "Batch acknowledged: " + orders.size()
+        );
+    }
+
+    private OrderMessage convertMessage(String message) {
+
+        try {
+            return objectMapper.readValue(
+                message,
+                OrderMessage.class
+            );
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(
+                "Invalid order message", ex
+            );
+        }
+    }
+}
+```
+
+Important production behavior:
+
+- If all records are processed successfully, acknowledge the batch.
+- If database processing fails, the exception propagates to Kafka's error handler.
+- If the consumer crashes before acknowledgement, records may be delivered again.
+- The database's unique constraint and idempotent insert protect against duplicate orders.
+
+This simple batch implementation retries the batch as a unit. For high-volume production systems, you can refine it with per-record failure handling to avoid retrying already successful records.
+
+## 11. Retry and Dead Letter Topic configuration
+
+config/KafkaErrorConfig.java
+
+This is where we handle temporary database failures and permanently failed messages.
+
+java
+
+```java
+
+package com.example.kafka.config;
+
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+
+import org.springframework.util.backoff.ExponentialBackOffWithMaxRetries;
+
+@Configuration
+public class KafkaErrorConfig {
+
+    @Bean
+    public DefaultErrorHandler errorHandler(
+            KafkaTemplate<String, String> kafkaTemplate) {
+
+        DeadLetterPublishingRecoverer recoverer =
+            new DeadLetterPublishingRecoverer(
+                kafkaTemplate,
+                (record, exception) ->
+                    new org.apache.kafka.common.TopicPartition(
+                        record.topic() + ".DLT",
+                        record.partition()
+                    )
+            );
+
+        ExponentialBackOffWithMaxRetries backOff =
+            new ExponentialBackOffWithMaxRetries(3);
+
+        backOff.setInitialInterval(1000);
+        backOff.setMultiplier(2.0);
+        backOff.setMaxInterval(10000);
+
+        DefaultErrorHandler handler =
+            new DefaultErrorHandler(recoverer, backOff);
+
+        // Commit recovered records after successful DLT publishing
+        handler.setCommitRecovered(true);
+
+        // Required when using MANUAL_IMMEDIATE acknowledgement
+        handler.setAckAfterHandle(true);
+
+        return handler;
+    }
+}
+```
+
+Spring Kafka's listener container detects this `DefaultErrorHandler` bean and uses it as its error handler.
+
+Retry behavior:
+
+Initial processing
+
+Failed
+
+1. Retry 1
+   Wait approximately 1 second.
+2. Retry 2
+   Wait approximately 2 seconds.
+3. Retry 3
+   Wait approximately 4 seconds.
+4. Retries exhausted
+   Send to orders.DLT
+
+This configuration retries the batch as a unit for ordinary batch-listener exceptions. For production, use record-aware batch failure handling if you need to isolate only the failed record.
+
+Also, create the DLT with at least as many partitions as the source topic because this recoverer routes a failed record to the corresponding partition.
+
+## 12. Create Kafka topics
+
+You need two topics:
+
+- `orders`
+- `orders.DLT`
+
+You can create them with Kafka commands:
+
+bash
+
+```bash
+kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --create \
+  --topic orders \
+  --partitions 6 \
+  --replication-factor 1
+```
+
+bash
+
+```bash
+kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --create \
+  --topic orders.DLT \
+  --partitions 6 \
+  --replication-factor 1
+```
+
+For a real production cluster, use an appropriate replication factor, commonly 3, depending on broker count and availability requirements.
+
+## 13. Producer API for testing
+
+Let's create a REST API to publish orders into Kafka.
+
+controller/OrderController.java
+
+java
+
+```java
+
+package com.example.kafka.controller;
+
+import com.example.kafka.dto.OrderMessage;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final ObjectMapper objectMapper;
+
+    public OrderController(
+            KafkaTemplate<String, String> kafkaTemplate,
+            ObjectMapper objectMapper) {
+
+        this.kafkaTemplate = kafkaTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    @PostMapping
+    public String publishOrder(
+            @RequestBody OrderMessage order) throws Exception {
+
+        String message = objectMapper.writeValueAsString(order);
+
+        kafkaTemplate.send(
+            "orders",
+            order.orderId(),
+            message
+        );
+
+        return "Order sent to Kafka: " + order.orderId();
+    }
+}
+```
+
+## 14. Docker Compose
+
+You can run Kafka and PostgreSQL locally using Docker Compose.
+
+docker-compose.yml
+
+yaml
+
+```yaml
+
+services:
+
+  kafka:
+    image: apache/kafka:3.9.1
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: orderdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+```
+
+Start the infrastructure:
+
+bash
+
+```bash
+docker compose up -d
+```
+
+The Kafka and PostgreSQL services will be available on localhost.
+
+## 15. How to test the complete application
+
+Step 1: Start the application
+
+bash
+
+```bash
+mvn clean install
+mvn spring-boot:run
+```
+
+Step 2: Publish an order
+
+bash
+
+```bash
+curl -X POST http://localhost:8080/orders \
+-H "Content-Type: application/json" \
+-d '{
+  "orderId": "ORD101",
+  "customerName": "Rahul",
+  "amount": 2500.00
+}'
+```
+
+Step 3: Check database records
+
+sql
+
+```sql
+SELECT * FROM orders;
+```
+
+Step 4: Check consumer group lag
+
+bash
+
+```bash
+kafka-consumer-groups.sh \
+--bootstrap-server localhost:9092 \
+--describe \
+--group order-consumer-group
+```
+
+Step 5: Check the DLT
+
+bash
+
+```bash
+kafka-console-consumer.sh \
+--bootstrap-server localhost:9092 \
+--topic orders.DLT \
+--from-beginning
+```
+
+Step 6: Check Spring Boot health
+
+Open:
+
+`http://localhost:8080/actuator/health`
+
+You can also inspect metrics at:
+
+`http://localhost:8080/actuator/metrics`
+
+## 16. Important production correction
+
+Because we created our own `ConcurrentKafkaListenerContainerFactory`, explicitly attach the error handler to it.
+
+Update the factory method in `KafkaConsumerConfig.java`:
+
+java
+
+```java
+@Bean
+public ConcurrentKafkaListenerContainerFactory<String, String>
+        kafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory,
+            DefaultErrorHandler errorHandler) {
+
+    var factory =
+        new ConcurrentKafkaListenerContainerFactory<String, String>();
+
+    factory.setConsumerFactory(consumerFactory);
+    factory.setBatchListener(true);
+    factory.setConcurrency(3);
+
+    factory.setCommonErrorHandler(errorHandler);
+
+    factory.getContainerProperties().setAckMode(
+        org.springframework.kafka.listener.ContainerProperties
+            .AckMode.MANUAL_IMMEDIATE
+    );
+
+    return factory;
+}
+```
+
+Without this connection, the custom listener factory would not use the error handler we created.
+
+Also, for production:
+
+- Configure Kafka producer delivery acknowledgements and retries for reliable DLT publishing.
+- Monitor DLT publishing failures.
+- Use a dedicated strategy for poison messages rather than retrying them indefinitely.
+- Consider per-record batch failure handling.
+- Ensure the database transaction completes before acknowledging Kafka.
+
+# Part 3. How would you handle 50,000 messages per minute?
+
+Now let's discuss the actual capacity problem.
+
+Our target is:
+
+Producer throughput
+
+# 833/s
+
+Current consumer throughput
+
+# 333/s
+
+Required improvement
+
+# 2.5×
+
+Lag growth
+
+# 500/s
+
+My optimization strategy:
+
+| Optimization | Objective |
+| --- | --- |
+| 6 Kafka partitions | Enable parallel consumption |
+| 3–6 consumer threads | Increase processing capacity |
+| Batch size 100 | Reduce database round trips |
+| HikariCP pool 15 | Control DB connections |
+| Idempotent inserts | Avoid duplicates |
+| Retry + DLT | Handle failures |
+| Rate limiting | Protect database |
+
+These are starting values, not guaranteed capacity settings. Benchmark them against actual database performance.
+
+Important: If the database can safely process only 500 records/second, increasing consumers to achieve 833 records/second will simply move the bottleneck to the database. You must either optimize the database or reduce incoming work through controlled buffering and backpressure.
+
+## Part 4. Monitoring in production
+
+I would monitor these metrics:
+
+| Metric | What it tells us |
+| --- | --- |
+| Kafka consumer lag | Backlog size |
+| Records consumed/sec | Consumer throughput |
+| DB query latency | Database performance |
+| Hikari active connections | Connection utilization |
+| Hikari pending threads | Connection pool pressure |
+| Consumer errors | Processing failures |
+| DLT message count | Failed messages |
+
+Useful Spring Boot endpoints:
+
+- `/actuator/health`
+- `/actuator/metrics`
+- `/actuator/prometheus` (with the Prometheus registry dependency)
+
+# Part 5. Interview preparation – Test yourself
+
+Kafka interview quiz
+
+0/5 answered
+
+1. Producer sends 50,000 messages/minute and consumer processes 20,000. How much does lag increase per minute?
+
+20,000
+
+30,000
+
+50,000
+
+70,000
+
+2. You have 6 partitions and 10 consumers in one group. How many consumers can actively consume partitions?
+
+10
+
+6
+
+4
+
+16
+
+3. Why use enable-auto-commit=false?
+
+Increase producer speed
+
+Control offset commits after processing
+
+Increase partitions
+
+Disable retries
+
+4. What protects the database from duplicate Kafka deliveries?
+
+More consumers
+
+Unique key and idempotent writes
+
+Increasing poll interval
+
+Increasing partitions
+
+5. What happens after retries are exhausted?
+
+Delete the message
+
+Restart Kafka
+
+Send it to a DLT
+
+Increase database pool
+
+ Submit answers
+
+My final interview advice: Don't say that you will simply increase the number of Kafka consumers. Explain that you will first identify the bottleneck, measure database capacity, optimize batch processing, and then scale consumers according to partition count and downstream capacity.
+
+That answer demonstrates practical production-level Kafka and Spring Boot knowledge.
