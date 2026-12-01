@@ -4259,6 +4259,308 @@ This allows me to troubleshoot asynchronous communication, identify processing d
 
 Remember: HTTP tracing propagates context through HTTP headers; Kafka tracing propagates context through Kafka message headers.
 
+---
+# Q38. How do you trace asynchronous Kafka communication?
+
+Answer:
+
+To trace asynchronous Kafka communication, I use distributed tracing with OpenTelemetry and Kafka instrumentation.
+
+In Kafka-based communication, the producer and consumer execute independently. Therefore, we need to propagate trace context through Kafka message headers.
+
+I follow these steps:
+
+1. Instrument the Kafka producer to create a span when publishing a message.
+2. Inject trace context into Kafka message headers.
+3. The Kafka consumer extracts the trace context from message headers.
+4. Create a consumer span linked to the producer's trace context.
+5. Export spans to Jaeger or another tracing backend.
+6. Verify that producer and consumer operations are correctly correlated.
+
+## 1. Understand the architecture
+
+Suppose we have two microservices:
+
+- Order Service: Publishes an order event to Kafka.
+- Payment Service: Consumes the order event and processes payment.
+
+Order Service
+
+Producer span
+
+`publishOrder()`
+
+Kafka message + traceparent header
+
+Kafka Topic: orders
+
+Asynchronous message broker
+
+Payment Service
+
+Consumer span
+
+`consumeOrder()`
+
+Jaeger
+
+Displays distributed trace
+
+## 2. Maven dependencies
+
+For Spring Boot with Micrometer Tracing and OpenTelemetry, add these dependencies.
+
+xml
+
+```xml
+<dependencies>
+
+    <!-- Spring Kafka -->
+    <dependency>
+        <groupId>org.springframework.kafka</groupId>
+        <artifactId>spring-kafka</artifactId>
+    </dependency>
+
+    <!-- OpenTelemetry tracing bridge -->
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <!-- OTLP exporter -->
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+    <!-- Actuator -->
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+</dependencies>
+```
+
+## 3. Configure application.properties
+
+Order Service
+
+properties
+
+```properties
+spring.application.name=order-service
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+
+spring.kafka.bootstrap-servers=localhost:9092
+```
+
+Payment Service
+
+properties
+
+```properties
+spring.application.name=payment-service
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+
+spring.kafka.bootstrap-servers=localhost:9092
+```
+
+## 4. Producer code – Order Service
+
+The producer sends an order event to Kafka.
+
+OrderProducer.java
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderProducer {
+
+    private final KafkaTemplate<String, String> kafkaTemplate;
+
+    public OrderProducer(
+            KafkaTemplate<String, String> kafkaTemplate) {
+
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    public void publishOrder(String orderId) {
+
+        System.out.println(
+            "Publishing order: " + orderId
+        );
+
+        kafkaTemplate.send(
+            "orders-topic",
+            orderId,
+            "Order created: " + orderId
+        );
+    }
+}
+```
+
+Spring Kafka integration with Micrometer Tracing can automatically create producer spans and propagate trace context when the appropriate instrumentation and observation configuration are enabled.
+
+For Spring Kafka, enable observations:
+
+properties
+
+```properties
+spring.kafka.template.observation-enabled=true
+```
+
+## 5. Consumer code – Payment Service
+
+The consumer receives the Kafka message and processes payment.
+
+PaymentConsumer.java
+
+java
+
+```java
+package com.example.payment;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PaymentConsumer {
+
+    @KafkaListener(
+        topics = "orders-topic",
+        groupId = "payment-group"
+    )
+    public void consumeOrder(String message) {
+
+        System.out.println(
+            "Received Kafka message: " + message
+        );
+
+        processPayment(message);
+    }
+
+    private void processPayment(String message) {
+
+        System.out.println(
+            "Processing payment for: " + message
+        );
+    }
+}
+```
+
+Enable consumer observations:
+
+properties
+
+```properties
+spring.kafka.listener.observation-enabled=true
+```
+
+With compatible Micrometer Tracing and Spring Kafka instrumentation, the producer's trace context is propagated through Kafka headers and extracted by the consumer instrumentation.
+
+## 6. How does trace context travel through Kafka?
+
+This is the most important interview concept.
+
+When the producer sends a Kafka message, the tracing instrumentation adds headers such as:
+
+text
+
+```text
+Kafka Message Headers:
+
+traceparent:
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+The consumer reads the trace context from the message headers.
+
+It uses this context to correlate its processing span with the producer's trace.
+
+The message payload does not need to contain the trace ID. Trace context travels in Kafka headers.
+
+## 7. Expected trace in Jaeger
+
+Distributed Kafka trace
+
+order-service
+
+`POST /orders`
+
+HTTP server span
+
+Kafka producer
+
+`orders-topic publish`
+
+Producer span
+
+Kafka asynchronous delivery
+
+payment-service
+
+`orders-topic process`
+
+Consumer span
+
+The producer and consumer operations can be correlated using trace context.
+
+Important: Depending on the messaging tracing convention and instrumentation, the consumer span can be a child span or a span linked to the producer span. Do not assume every Kafka trace must appear as a simple parent-child tree.
+
+## 8. What if the Kafka consumer span is missing?
+
+I troubleshoot in this order:
+
+| Step | What I check |
+| --- | --- |
+| 1 | Is Kafka producer instrumentation enabled? |
+| 2 | Are trace headers added to Kafka messages? |
+| 3 | Is consumer instrumentation enabled? |
+| 4 | Is trace context extracted correctly? |
+| 5 | Are sampling configurations correct? |
+| 6 | Are exporter and Collector logs showing errors? |
+| 7 | Is the consumer processing messages successfully? |
+
+Also, I check whether custom Kafka producers or consumers bypass the instrumented Spring Kafka APIs.
+
+## 9. Important interview follow-up: What is the difference between synchronous and asynchronous tracing?
+
+| Synchronous HTTP | Asynchronous Kafka |
+| --- | --- |
+| Service calls another service directly. | Producer publishes a message. |
+| Caller waits for response. | Producer does not wait for consumer processing. |
+| Context propagates through HTTP headers. | Context propagates through Kafka headers. |
+| Request-response flow. | Event-driven flow. |
+
+## 10. Interview-ready answer
+
+You can explain it like this:
+
+"In asynchronous Kafka communication, I use OpenTelemetry with Micrometer Tracing to maintain distributed trace context.
+
+For example, when Order Service publishes an event to Kafka, the producer instrumentation creates a span and injects the trace context into Kafka message headers using the W3C Trace Context format.
+
+When Payment Service consumes the message, the consumer instrumentation extracts the trace context from those headers and creates a consumer span associated with the original trace.
+
+I enable producer and consumer observations in Spring Kafka and export the spans using OTLP to Jaeger.
+
+This helps me trace the complete flow across microservices, even though producer and consumer execute asynchronously."
+
+Key interview pointKafka message headers are important because they carry trace context from the producer to the consumer. Without proper context propagation, producer and consumer operations may appear as separate traces.
+
 ### Q39. How do you reduce distributed tracing overhead?
 
 Answer:
