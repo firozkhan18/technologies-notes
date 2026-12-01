@@ -2841,6 +2841,118 @@ Key interview takeaway: Always troubleshoot from application instrumentation →
 
 ---
 
+Instrumented means adding monitoring/tracing code or libraries to an application so that we can observe what is happening inside it.
+
+In distributed tracing (OpenTelemetry), instrumentation allows us to automatically or manually create spans for operations performed by an application.
+
+### Simple example
+
+Suppose we have three microservices:
+
+- Order Service
+- Payment Service
+- Inventory Service
+
+Without instrumentation, we can see only application logs:
+
+text
+
+```text
+Order processing started
+Payment processing started
+Inventory checking started
+```
+
+But we don't know:
+
+- How much time each service took.
+- Which service called another service.
+- Where an error occurred.
+- Which request caused the problem.
+
+### With OpenTelemetry instrumentation
+
+We add the OpenTelemetry libraries to our Spring Boot application.
+
+xml
+
+```xml
+<dependency>
+    <groupId>io.micrometer</groupId>
+    <artifactId>micrometer-tracing-bridge-otel</artifactId>
+</dependency>
+```
+
+Now Spring Boot can automatically create tracing spans for supported operations, such as incoming HTTP requests and instrumented outgoing HTTP calls.
+
+For example:
+
+text
+
+```text
+Trace ID: abc123
+
+Order Service
+   Span: POST /orders
+   Duration: 100 ms
+
+      Payment Service
+         Span: GET /payments
+         Duration: 60 ms
+
+            Inventory Service
+               Span: GET /inventory
+               Duration: 20 ms
+```
+
+### Types of instrumentation
+
+| Type | Meaning |
+| --- | --- |
+| Automatic instrumentation | Library automatically creates spans without manually writing tracing code. |
+| Manual instrumentation | Developer writes code to create custom spans for specific business operations. |
+
+### Manual instrumentation example
+
+java
+
+```java
+@Autowired
+private io.micrometer.tracing.Tracer tracer;
+
+public void processOrder() {
+
+    var span = tracer.nextSpan()
+            .name("process-order")
+            .start();
+
+    try (var scope = tracer.withSpan(span)) {
+
+        System.out.println("Processing order");
+
+        // Business logic
+
+    } finally {
+        span.end();
+    }
+}
+```
+
+This manually creates a span named `process-order`.
+
+### Real-life analogy
+
+Think of instrumentation like installing CCTV cameras in different rooms of an office.
+
+- Without instrumentation: You know the office is working, but cannot see what happens inside each room.
+- With instrumentation: You can observe activities, time taken, and where problems occur.
+
+Interview one-line answer:
+
+"Instrumentation means adding tracing libraries or custom tracing code to an application so that we can capture telemetry data such as traces, spans, execution time, errors, and service dependencies using tools like OpenTelemetry."
+
+---
+
 # Correlation ID, MDC, Trace ID, Span ID, and Distributed Tracing using Spring Boot
 
 These concepts are very important in microservices interviews, especially when troubleshooting production issues across multiple services.
