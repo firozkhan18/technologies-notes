@@ -5288,6 +5288,275 @@ Answer:
 
 Never include passwords, access tokens, payment card data, or other sensitive payloads in span attributes.
 
+---
+
+# Q39. How do you reduce distributed tracing overhead?
+
+Answer:
+
+Distributed tracing introduces some performance overhead because applications need to create spans, collect telemetry data, propagate trace context, and export spans to a tracing backend.
+
+To reduce this overhead without losing important debugging information, I follow these approaches:
+
+1. Sampling: Capture only a percentage of traces instead of recording every request.
+2. Avoid unnecessary spans: Create spans only for important business operations.
+3. Use asynchronous exporting: Export spans in the background instead of blocking application threads.
+4. Batch span exports: Send multiple spans together instead of sending every span individually.
+5. Avoid high-cardinality attributes: Do not add unnecessary unique values such as customer IDs, email addresses, or order IDs as metric labels.
+6. Reduce payload size: Avoid attaching large request or response bodies to spans.
+7. Use efficient instrumentation: Prefer automatic instrumentation for supported operations and add manual spans only when required.
+8. Configure retention: Keep trace data only for the required duration.
+
+Let's understand with a practical Spring Boot and OpenTelemetry example.
+
+## 1\. Sampling – Most important technique
+
+Suppose our application receives 10,000 requests per minute.
+
+If we trace every request, we generate a large number of spans.
+
+Instead, we can configure sampling to capture only 10% of traces.
+
+application.properties
+
+properties
+
+```properties
+# Capture 10% of traces
+management.tracing.sampling.probability=0.1
+```
+
+Example: 10,000 incoming requests
+
+Total requests
+
+10,000
+
+Traces sampled (10%)
+
+1,000
+
+Illustrative example assuming one trace per request.
+
+This reduces the number of traces sent to Jaeger.
+
+## 2\. Use asynchronous span exporting
+
+Do not make application request threads wait for trace exports.
+
+OpenTelemetry SDK exporters generally use batch processing, where spans are collected and exported in the background.
+
+For a custom OpenTelemetry SDK configuration, the idea looks like this:
+
+java
+
+```java
+SdkTracerProvider tracerProvider =
+    SdkTracerProvider.builder()
+
+        .addSpanProcessor(
+            BatchSpanProcessor.builder(exporter)
+                .setMaxQueueSize(2048)
+                .setMaxExportBatchSize(512)
+                .setScheduleDelay(
+                    5000,
+                    TimeUnit.MILLISECONDS
+                )
+                .build()
+        )
+
+        .build();
+```
+
+Here:
+
+- `BatchSpanProcessor` exports spans in batches.
+- `maxQueueSize` controls the maximum queued spans.
+- `maxExportBatchSize` controls the batch size.
+- `scheduleDelay` controls the export scheduling interval.
+
+This helps reduce frequent network calls.
+
+## 3\. Avoid unnecessary spans
+
+Consider this example:
+
+Bad approach:
+
+java
+
+```java
+public void createOrder() {
+
+    validateOrder();
+
+    checkCustomer();
+
+    calculatePrice();
+
+    generateOrderId();
+
+    saveOrder();
+
+}
+```
+
+Creating separate spans for every small operation can generate unnecessary telemetry.
+
+Better approach:
+
+Create spans around important business operations.
+
+java
+
+```java
+public void createOrder() {
+
+    // Main business operation
+
+    validateOrder();
+
+    calculatePrice();
+
+    saveOrder();
+
+}
+```
+
+For example, create spans for:
+
+- Order processing.
+- Payment processing.
+- Database operations.
+- External API calls.
+
+The objective is to capture useful information without generating excessive spans.
+
+## 4. Avoid high-cardinality attributes
+
+Do not attach unnecessary unique values to every span.
+
+For example:
+
+java
+
+```java
+// Avoid unnecessarily adding sensitive or
+// high-cardinality information.
+
+span.setAttribute(
+    "customer.email",
+    "customer123@gmail.com"
+);
+```
+
+Instead, prefer useful operational attributes:
+
+java
+
+```java
+span.setAttribute(
+    "payment.method",
+    "CREDIT_CARD"
+);
+
+span.setAttribute(
+    "payment.status",
+    "SUCCESS"
+);
+```
+
+Never expose passwords, authentication tokens, or sensitive personal information in tracing data.
+
+Note: High cardinality is particularly problematic for metric labels. Unique span attributes also increase trace storage and indexing costs.
+
+## 5\. Configure sampling and exporter settings
+
+For Spring Boot, a simple configuration could be:
+
+application.properties
+
+properties
+
+```properties
+spring.application.name=order-service
+
+# Sample only 10% of traces
+management.tracing.sampling.probability=0.1
+
+# OTLP exporter endpoint
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+For a production environment, use an appropriate sampling strategy rather than automatically selecting 10% for every workload.
+
+## 6\. Head sampling vs tail sampling
+
+This is another important interview question.
+
+| Head sampling | Tail sampling |
+| --- | --- |
+| Decision happens when the trace starts. | Decision happens after collecting trace data. |
+| Lower processing and storage overhead. | Requires buffering and additional Collector resources. |
+| Cannot reliably retain every error trace based on its final outcome. | Can retain traces based on errors, latency, and other conditions. |
+| Good for reducing overall volume. | Good for preserving important traces. |
+
+Example:
+
+- Head sampling: Capture 10% of incoming traces.
+- Tail sampling: Keep all traces containing errors and traces taking more than 2 seconds.
+
+## 7. Real-world example
+
+Suppose we have an e-commerce application:
+
+E-commerce distributed tracing
+
+Order Service
+
+Payment Service
+
+Inventory Service
+
+Sampling strategy
+
+- Normal successful requests: Sample a percentage.
+- Failed requests: Retain for investigation.
+- Slow requests: Retain for performance analysis.
+- Unnecessary internal operations: Avoid creating extra spans.
+
+This approach helps reduce telemetry costs while preserving useful diagnostic information.
+
+## 8\. Interview-ready answer
+
+If the interviewer asks, you can explain:
+
+"Distributed tracing creates overhead because every request may generate multiple spans, and those spans need to be processed, exported, and stored.
+
+To reduce this overhead, I use sampling to capture only a percentage of traces.
+
+I use BatchSpanProcessor to export spans asynchronously in batches instead of sending each span individually.
+
+I also avoid creating unnecessary spans, reduce large span attributes and payloads, and avoid high-cardinality metric labels.
+
+For production applications, I can use head-based sampling to reduce overall trace volume and tail-based sampling to retain important traces, such as failed or slow requests.
+
+My goal is to minimize tracing overhead without losing important debugging information."
+
+## 9\. Important interview follow-up questions
+
+| Question | Key concept |
+| --- | --- |
+| What is sampling? | Selecting which traces to record |
+| What is BatchSpanProcessor? | Background batch export |
+| What is head sampling? | Sampling decision at trace start |
+| What is tail sampling? | Sampling decision after trace collection |
+| Why avoid unnecessary spans? | Reduce telemetry volume |
+| What is high cardinality? | Too many unique attribute or label values |
+
+RememberThe three most important techniques are sampling, asynchronous batch exporting, and avoiding unnecessary spans. These help reduce CPU usage, network traffic, storage requirements, and tracing costs while maintaining useful observability.
+
+---
 ## 6. Real-World Microservices Troubleshooting Scenarios
 
 These are common senior-level interview questions. Use the symptom → investigation → root cause → solution → validation approach when answering.
