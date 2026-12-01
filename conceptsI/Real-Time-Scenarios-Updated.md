@@ -4561,6 +4561,718 @@ This helps me trace the complete flow across microservices, even though producer
 
 Key interview pointKafka message headers are important because they carry trace context from the producer to the consumer. Without proper context propagation, producer and consumer operations may appear as separate traces.
 
+---
+# Q38. Complete working code – Distributed tracing with Kafka and OpenTelemetry
+
+Let's build a complete Spring Boot example with two microservices and Kafka.
+
+Scenario: When a customer places an order, Order Service publishes an event to Kafka. Payment Service consumes that event and processes the payment. We want to see both services in one correlated distributed trace in Jaeger.
+
+## 1. Architecture
+
+Order Service
+
+`POST /orders`
+
+Creates order and publishes event
+
+Kafka producer + trace context headers
+
+Kafka
+
+`orders-topic`
+
+Consumer extracts trace context
+
+Payment Service
+
+`@KafkaListener`
+
+Processes payment
+
+OpenTelemetry → Jaeger
+
+Distributed trace visualization
+
+## 2. Project structure
+
+text
+
+```text
+kafka-tracing-demo/
+│
+├── docker-compose.yml
+│
+├── order-service/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/order/
+│       │   ├── OrderApplication.java
+│       │   ├── OrderController.java
+│       │   └── OrderProducer.java
+│       └── resources/
+│           └── application.properties
+│
+└── payment-service/
+    ├── pom.xml
+    └── src/main/
+        ├── java/com/example/payment/
+        │   ├── PaymentApplication.java
+        │   └── PaymentConsumer.java
+        └── resources/
+            └── application.properties
+```
+
+## 3. Docker Compose – Kafka and Jaeger
+
+We will use Kafka in KRaft mode and Jaeger with OTLP support.
+
+docker-compose.yml
+
+yaml
+
+```yaml
+services:
+
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+```
+
+## 4. Order Service – Maven dependencies
+
+order-service/pom.xml
+
+xml
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>order-service</artifactId>
+    <version>1.0.0</version>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>
+    </parent>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <dependencies>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
+```
+
+## 5. Order Service configuration
+
+application.properties
+
+properties
+
+```properties
+spring.application.name=order-service
+
+server.port=8081
+
+# Kafka configuration
+spring.kafka.bootstrap-servers=localhost:9092
+
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+
+spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+
+# Enable Kafka producer tracing
+spring.kafka.template.observation-enabled=true
+
+# OpenTelemetry configuration
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+## 6. OrderApplication.java
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class OrderApplication {
+
+    public static void main(String[] args) {
+
+        SpringApplication.run(
+            OrderApplication.class, args
+        );
+    }
+}
+```
+
+## 7. OrderProducer.java
+
+This class publishes an order event to Kafka.
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderProducer {
+
+    private final KafkaTemplate<String, String>
+            kafkaTemplate;
+
+    public OrderProducer(
+            KafkaTemplate<String, String> kafkaTemplate) {
+
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    public void publishOrder(String orderId) {
+
+        String message = "ORDER_CREATED:" + orderId;
+
+        System.out.println(
+            "Publishing order: " + orderId
+        );
+
+        kafkaTemplate.send(
+            "orders-topic",
+            orderId,
+            message
+        ).whenComplete((result, exception) -> {
+
+            if (exception != null) {
+
+                System.err.println(
+                    "Kafka publishing failed: "
+                    + exception.getMessage()
+                );
+
+            } else {
+
+                System.out.println(
+                    "Order published successfully: "
+                    + orderId
+                );
+            }
+        });
+    }
+}
+```
+
+## 8. OrderController.java
+
+This is the REST API that starts the tracing flow.
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final OrderProducer orderProducer;
+
+    public OrderController(
+            OrderProducer orderProducer) {
+
+        this.orderProducer = orderProducer;
+    }
+
+    @PostMapping("/{orderId}")
+    public String createOrder(
+            @PathVariable String orderId) {
+
+        System.out.println(
+            "Creating order: " + orderId
+        );
+
+        orderProducer.publishOrder(orderId);
+
+        return "Order event submitted: " + orderId;
+    }
+}
+```
+
+## 9. Payment Service – Maven dependencies
+
+payment-service/pom.xml
+
+Use the same Maven dependencies and parent version as Order Service, but change the artifact ID:
+
+xml
+
+```xml
+<groupId>com.example</groupId>
+<artifactId>payment-service</artifactId>
+<version>1.0.0</version>
+```
+
+The complete dependencies are:
+
+xml
+
+```xml
+<dependencies>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.kafka</groupId>
+        <artifactId>spring-kafka</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+</dependencies>
+```
+
+## 10. Payment Service configuration
+
+application.properties
+
+properties
+
+```properties
+spring.application.name=payment-service
+
+server.port=8082
+
+# Kafka configuration
+spring.kafka.bootstrap-servers=localhost:9092
+
+spring.kafka.consumer.group-id=payment-group
+
+spring.kafka.consumer.auto-offset-reset=earliest
+
+spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+
+spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+
+# Enable Kafka consumer tracing
+spring.kafka.listener.observation-enabled=true
+
+# OpenTelemetry configuration
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+## 11. PaymentApplication.java
+
+java
+
+```java
+package com.example.payment;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class PaymentApplication {
+
+    public static void main(String[] args) {
+
+        SpringApplication.run(
+            PaymentApplication.class, args
+        );
+    }
+}
+```
+
+## 12. PaymentConsumer.java
+
+This class receives the Kafka message and processes payment.
+
+java
+
+```java
+package com.example.payment;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PaymentConsumer {
+
+    @KafkaListener(
+        topics = "orders-topic",
+        groupId = "payment-group"
+    )
+    public void consumeOrder(String message) {
+
+        System.out.println(
+            "Received Kafka event: " + message
+        );
+
+        processPayment(message);
+    }
+
+    private void processPayment(String message) {
+
+        System.out.println(
+            "Payment processing started for: "
+            + message
+        );
+
+        // Simulate business processing
+        try {
+            Thread.sleep(500);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                "Payment processing interrupted", e
+            );
+        }
+
+        System.out.println(
+            "Payment completed for: " + message
+        );
+    }
+}
+```
+
+## 13. Run the complete application
+
+Step 1: Start Kafka and Jaeger
+
+From the root folder:
+
+bash
+
+```bash
+docker compose up -d
+```
+
+Step 2: Build Order Service
+
+bash
+
+```bash
+cd order-service
+
+mvn clean install
+```
+
+Step 3: Start Order Service
+
+bash
+
+```bash
+mvn spring-boot:run
+```
+
+Step 4: Build and start Payment Service
+
+Open another terminal:
+
+bash
+
+```bash
+cd payment-service
+
+mvn clean install
+
+mvn spring-boot:run
+```
+
+Step 5: Send an order request
+
+bash
+
+```bash
+curl -X POST http://localhost:8081/orders/101
+```
+
+Expected response:
+
+text
+
+```text
+Order event submitted: 101
+```
+
+## 14. Expected console output
+
+Order Service:
+
+text
+
+```text
+Creating order: 101
+
+Publishing order: 101
+
+Order published successfully: 101
+```
+
+Payment Service:
+
+text
+
+```text
+Received Kafka event: ORDER_CREATED:101
+
+Payment processing started for: ORDER_CREATED:101
+
+Payment completed for: ORDER_CREATED:101
+```
+
+## 15. Verify distributed tracing in Jaeger
+
+Open:
+
+[Jaeger UI – localhost:16686](<http://localhost:16686?utm_source=chatgpt.com>)
+
+Select the `order-service` or `payment-service` and search for traces.
+
+Expected trace structure:
+
+Distributed trace
+
+Expected
+
+order-service
+
+`POST /orders/101`
+
+HTTP server span
+
+Kafka producer
+
+`orders-topic`
+
+Producer span
+
+Trace context propagated in Kafka headers
+
+payment-service
+
+`orders-topic process`
+
+Consumer span
+
+You should be able to correlate the producer and consumer spans through the propagated trace context.
+
+## 16. Important: How to verify Kafka trace headers?
+
+Kafka messages should contain a `traceparent` header similar to:
+
+text
+
+```text
+traceparent:
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+This header contains:
+
+- Trace ID: identifies the complete distributed trace.
+- Parent ID: identifies the operation that created the context.
+- Trace flags: contain sampling information.
+
+The producer instrumentation injects this header, and consumer instrumentation extracts it.
+
+Note: This example uses Spring Kafka observations rather than manually creating spans. The Micrometer Tracing bridge provides the OpenTelemetry integration. If you customize Kafka clients or disable observations, automatic context propagation may not work.
+
+## 17. Common interview troubleshooting scenarios
+
+| Problem | What I investigate |
+| --- | --- |
+| Producer span missing | Producer observation configuration |
+| Consumer span missing | Listener observation configuration |
+| Separate traces | `traceparent` propagation |
+| Trace ID missing | Context injection/extraction |
+| Spans missing in Jaeger | OTLP exporter and backend |
+| Consumer processing errors | Kafka listener logs |
+| Only some traces visible | Sampling configuration |
+
+## 18. Complete Payment Service pom.xml
+
+For completeness, here is the full Maven file for Payment Service.
+
+xml
+
+```xml
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>payment-service</artifactId>
+    <version>1.0.0</version>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
+```
+
+## Final interview answer
+
+"I use OpenTelemetry with Micrometer Tracing to trace asynchronous Kafka communication.
+
+For example, when Order Service publishes an event, the Kafka producer creates a span and injects trace context into Kafka message headers.
+
+When Payment Service consumes the event, the consumer extracts the trace context and creates its own span.
+
+I enable producer and consumer observations in Spring Kafka and export the tracing data to Jaeger using OTLP.
+
+This allows me to follow the complete transaction across asynchronous microservices and troubleshoot issues such as missing spans, broken context propagation, and consumer processing failures."
+
+Remember these three important concepts for interviews:
+
+1. `spring.kafka.template.observation-enabled=true` – enables producer observations.
+2. `spring.kafka.listener.observation-enabled=true` – enables consumer observations.
+3. `traceparent` – propagates distributed trace context through Kafka headers.
+---
 ### Q39. How do you reduce distributed tracing overhead?
 
 Answer:
