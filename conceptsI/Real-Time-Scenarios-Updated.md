@@ -2421,6 +2421,426 @@ Application → Propagation → Sampling → Exporter → Collector → Jaeger /
 
 ---
 
+# Q37. How would you troubleshoot a trace that is missing spans? – Complete Code Example
+
+Let's understand this with a practical example using Java, Spring Boot, OpenTelemetry, and Jaeger.
+
+Imagine we have three microservices:
+
+1. Order Service – receives an order request.
+2. Payment Service – processes payment.
+3. Inventory Service – checks product availability.
+
+Expected trace:
+
+## Expected distributed trace
+
+Order Service
+
+`POST /orders`
+
+Span 1
+
+Payment Service
+
+`POST /payments`
+
+Span 2
+
+Inventory Service
+
+`GET /inventory`
+
+Span 3
+
+Suppose Jaeger displays only the Order Service and Payment Service spans. The Inventory Service span is missing.
+
+Let's troubleshoot it step by step.
+
+## 1. Project structure
+
+text
+
+```text
+distributed-tracing/
+│
+├── order-service/
+│   ├── pom.xml
+│   └── src/main/java/com/example/order/
+│       └── OrderApplication.java
+│
+├── payment-service/
+│   ├── pom.xml
+│   └── src/main/java/com/example/payment/
+│       └── PaymentApplication.java
+│
+├── inventory-service/
+│   ├── pom.xml
+│   └── src/main/java/com/example/inventory/
+│       └── InventoryApplication.java
+│
+└── docker-compose.yml
+```
+
+## 2. Maven dependencies
+
+Add these dependencies to all three services.
+
+pom.xml
+
+xml
+
+```xml
+<dependencies>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+</dependencies>
+```
+
+Use compatible Spring Boot and Micrometer versions in your project.
+
+## 3. Order Service code
+
+The Order Service calls Payment Service.
+
+OrderApplication.java
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+
+@SpringBootApplication
+@RestController
+public class OrderApplication {
+
+    private final RestClient restClient;
+
+    public OrderApplication(RestClient.Builder builder) {
+        this.restClient = builder.build();
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(OrderApplication.class, args);
+    }
+
+    @GetMapping("/orders")
+    public String createOrder() {
+
+        System.out.println("Order processing started");
+
+        String response = restClient.get()
+                .uri("http://localhost:8082/payments")
+                .retrieve()
+                .body(String.class);
+
+        return "Order completed: " + response;
+    }
+}
+```
+
+## 4. Payment Service code
+
+Payment Service calls Inventory Service.
+
+PaymentApplication.java
+
+java
+
+```java
+package com.example.payment;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+
+@SpringBootApplication
+@RestController
+public class PaymentApplication {
+
+    private final RestClient restClient;
+
+    public PaymentApplication(RestClient.Builder builder) {
+        this.restClient = builder.build();
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(PaymentApplication.class, args);
+    }
+
+    @GetMapping("/payments")
+    public String processPayment() {
+
+        System.out.println("Payment processing started");
+
+        String response = restClient.get()
+                .uri("http://localhost:8083/inventory")
+                .retrieve()
+                .body(String.class);
+
+        return "Payment successful. " + response;
+    }
+}
+```
+
+## 5. Inventory Service code
+
+InventoryApplication.java
+
+java
+
+```java
+package com.example.inventory;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.*;
+
+@SpringBootApplication
+@RestController
+public class InventoryApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+                InventoryApplication.class, args);
+    }
+
+    @GetMapping("/inventory")
+    public String checkInventory() {
+
+        System.out.println("Inventory checking started");
+
+        return "Inventory available";
+    }
+}
+```
+
+## 6. Configure distributed tracing
+
+Add the following configuration to each service.
+
+application.properties – Order Service
+
+properties
+
+```properties
+spring.application.name=order-service
+server.port=8081
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+Payment Service
+
+properties
+
+```properties
+spring.application.name=payment-service
+server.port=8082
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+Inventory Service
+
+properties
+
+```properties
+spring.application.name=inventory-service
+server.port=8083
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+Here:
+
+- `sampling.probability=1.0` means all traces are sampled.
+- OTLP endpoint sends trace data to the OpenTelemetry Collector.
+- Spring Boot's instrumented HTTP client propagates trace context automatically when configured correctly.
+
+## 7. Run Jaeger using Docker
+
+For a simple local demonstration, use Jaeger's all-in-one image with OTLP enabled.
+
+docker-compose.yml
+
+yaml
+
+```yaml
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+```
+
+Start Jaeger:
+
+bash
+
+```bash
+docker compose up -d
+```
+
+Start all three Spring Boot services.
+
+## 8. Test the application
+
+Execute:
+
+bash
+
+```bash
+curl http://localhost:8081/orders
+```
+
+Expected response:
+
+text
+
+```text
+Order completed: Payment successful. Inventory available
+```
+
+Open Jaeger:
+
+`http://localhost:16686`
+
+Select the service `order-service` and find the trace.
+
+Expected spans:
+
+text
+
+```text
+order-service
+    |
+    |---- GET /orders
+             |
+             |---- payment-service
+                       |
+                       |---- GET /payments
+                                  |
+                                  |---- inventory-service
+                                             |
+                                             |---- GET /inventory
+```
+
+## 9. Simulate a missing span and troubleshoot
+
+Suppose the Inventory Service span is missing.
+
+Here is how I would investigate:
+
+| Troubleshooting step | What I check |
+| --- | --- |
+| 1. Instrumentation | Is Inventory Service instrumented? |
+| 2. Context extraction | Does it receive the `traceparent` header? |
+| 3. Context propagation | Does Payment Service send the trace context? |
+| 4. Sampling | Is the trace being sampled? |
+| 5. Exporter | Are there OTLP export errors? |
+| 6. Collector | Are spans being dropped? |
+| 7. Backend | Is Jaeger ingesting and displaying the spans? |
+
+### Important: Check trace context propagation
+
+For W3C Trace Context, the HTTP request should contain a header similar to:
+
+http
+
+```http
+traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+The same trace ID should be propagated across all three services.
+
+If Payment Service does not propagate this header, Inventory Service might create a separate trace instead of appearing under the original trace.
+
+### Check exporter errors
+
+Look for errors such as:
+
+text
+
+```text
+Failed to export spans
+
+Connection refused
+
+OTLP exporter timeout
+
+Failed to send telemetry
+```
+
+These indicate that spans may not be reaching the Collector or backend.
+
+### Check asynchronous execution
+
+If the application uses `@Async`, executors, or message queues, verify that trace context is propagated across thread or messaging boundaries.
+
+## 10. Interview-ready answer
+
+If the interviewer asks this question, you can explain it like this:
+
+"I would troubleshoot missing spans systematically.
+
+First, I would verify that all microservices are instrumented correctly.
+
+Second, I would check distributed trace context propagation using the W3C Trace Context header, especially the traceparent header.
+
+Third, I would verify that outgoing HTTP clients and messaging clients propagate the context correctly.
+
+Fourth, I would inspect sampling configuration to ensure spans are not being discarded.
+
+Fifth, I would check exporter errors, OpenTelemetry Collector logs, and backend ingestion limits.
+
+I would also investigate asynchronous execution to ensure context is maintained across threads.
+
+Finally, I would verify that all spans belong to the same trace ID and check the time range and backend queries.
+
+For example, if Order Service and Payment Service spans are visible but Inventory Service is missing, I would first check whether Payment Service propagates the trace context to Inventory Service.
+
+The important point is that missing spans do not necessarily mean the operation never happened. They may have been lost because of instrumentation, propagation, sampling, exporting, or backend ingestion issues."
+
+Key interview takeaway: Always troubleshoot from application instrumentation → context propagation → sampling → exporter → Collector → tracing backend.
+
+---
+
 # Correlation ID, MDC, Trace ID, Span ID, and Distributed Tracing using Spring Boot
 
 These concepts are very important in microservices interviews, especially when troubleshooting production issues across multiple services.
