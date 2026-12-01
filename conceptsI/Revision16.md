@@ -796,3 +796,182 @@ If you have limited preparation time, prioritize these:
 10. Distributed tracing across Kafka microservices.
 
 Next step: We can practice these as a real technical interview, starting with Q1 and progressing through scenario-based questions, with complete Spring Boot code for the important problems.
+
+---
+# Kafka Mock Interview – Q1: Consumer Groups and Partitions
+
+## Q1. Suppose we have:
+
+- One Kafka topic: `order-events`
+- 3 partitions: P0, P1, P2
+- 5 consumers: C1, C2, C3, C4, C5
+- All consumers belong to the same consumer group.
+
+### 1. How will Kafka distribute the three partitions among five consumers?
+
+Kafka assigns one partition to each active consumer until all partitions are assigned.
+
+Example:
+
+Topic: order-events
+
+P0
+
+P1
+
+P2
+
+Consumer Group: payment-group
+
+C1
+
+P0Active
+
+C2
+
+P1Active
+
+C3
+
+P2Active
+
+C4
+
+Idle
+
+C5
+
+Idle
+
+One possible assignment:
+
+- C1 → P0
+- C2 → P1
+- C3 → P2
+- C4 → Idle
+- C5 → Idle
+
+The exact assignment depends on the partition assignment strategy.
+
+### 2. What happens to the remaining two consumers?
+
+C4 and C5 remain idle because there are only three partitions available.
+
+Kafka cannot assign the same partition to two consumers within the same consumer group simultaneously.
+
+Important: Increasing consumers beyond the number of partitions does not increase parallel consumption capacity for that topic and group.
+
+### 3. If one active consumer crashes, what happens?
+
+Suppose C2 crashes.
+
+Kafka detects the failure through consumer group coordination and triggers a rebalance.
+
+The unassigned partition P1 is assigned to another available consumer.
+
+Example:
+
+Before failure
+
+- C1 → P0
+- C2 → P1 Crashed
+- C3 → P2
+- C4 → Idle
+- C5 → Idle
+  After rebalance (one possible assignment)
+- C1 → P0
+- C3 → P2
+- C4 → P1
+- C5 → Idle
+
+This process is called Consumer Group Rebalancing.
+
+Kafka resumes consumption from the last committed offset, so messages can be processed again if they were processed but not committed before the crash.
+
+### 4. Can two consumers from the same consumer group read the same partition simultaneously?
+
+No.
+
+Kafka guarantees that a partition is assigned to only one consumer in a consumer group at a time.
+
+However, consumers belonging to different consumer groups can independently read the same partition.
+
+Example:
+
+text
+
+```text
+Topic: order-events
+
+Payment Group:
+    C1 -> P0
+    C2 -> P1
+    C3 -> P2
+
+Analytics Group:
+    C4 -> P0
+    C5 -> P1
+    C6 -> P2
+```
+
+Both groups can consume the same messages independently.
+
+## Bonus scenario: What happens if we increase partitions from 3 to 6?
+
+Now we have:
+
+- 6 partitions.
+- 5 consumers.
+- One consumer group.
+
+One possible assignment:
+
+| Consumer | Assigned partitions |
+| --- | --- |
+| C1 | P0, P1 |
+| C2 | P2 |
+| C3 | P3 |
+| C4 | P4 |
+| C5 | P5 |
+
+All five consumers can now participate in consumption.
+
+Important points:
+
+- Increasing partitions can increase parallelism.
+- Kafka triggers a rebalance when partition assignments change.
+- Existing messages are not automatically redistributed between old and new partitions.
+- Increasing partitions can affect key-based ordering because the key-to-partition mapping can change.
+
+## Interview-ready answer
+
+"Kafka distributes partitions among consumers within a consumer group. If a topic has three partitions and five consumers, only three consumers will actively consume messages, while the remaining two stay idle.
+
+If one active consumer crashes, Kafka triggers a rebalance and assigns its partition to another available consumer.
+
+Kafka ensures that one partition is assigned to only one consumer within the same group at a time. However, different consumer groups can independently consume the same partition.
+
+If we increase the partition count to six, all five consumers can participate in processing, potentially improving parallelism."
+
+## Q2. Next interview question – Consumer Lag
+
+IntermediateSuppose your production Kafka system has the following situation:
+
+- Producer sends 50,000 messages per minute.
+- Consumer processes only 20,000 messages per minute.
+- Consumer lag keeps increasing.
+- The application is experiencing slow database responses.
+
+Questions:
+
+1. What is Consumer Lag?
+2. Why is the lag increasing?
+3. How would you troubleshoot this issue?
+4. Would you increase the number of consumers?
+5. How would you prevent the consumer from overloading the database?
+6. What Kafka and Spring Boot configurations would you change?
+
+I can also provide the complete Spring Boot code solution for this scenario.
+
+---
+
