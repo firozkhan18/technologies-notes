@@ -5133,6 +5133,571 @@ Kubernetes resource limits.
 
 The objective is to prevent one overloaded component from causing cascading failures throughout the system.
 
+---
+# Q57. Complete Code Example: Prevent One Microservice from Overloading Another
+
+Let's implement a practical Spring Boot microservices example using:
+
+- Service A: Order Service (caller).
+- Service B: Payment Service (downstream service).
+- Resilience4j: Circuit Breaker, Rate Limiter, and Bulkhead.
+- TimeLimiter: Prevents requests from waiting indefinitely.
+- Retry: Retries temporary failures.
+- Actuator: Monitors application health and circuit-breaker metrics.
+
+### 1. Architecture
+
+Client
+
+Sends order requests
+
+Order Service (Service A)
+
+Rate Limiter · Circuit Breaker · Bulkhead · Timeout
+
+HTTP request
+
+Payment Service (Service B)
+
+Processes payment requests
+
+Payment Response
+
+Success / Failure / Timeout
+
+If Payment Service becomes slow or unavailable, Order Service protects itself instead of continuously sending requests.
+
+## 2. Project dependencies
+
+Use Spring Boot 3.x and Java 17 or later.
+
+`pom.xml`
+
+xml
+
+```xml
+
+<dependencies>
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.cloud</groupId>
+        <artifactId>spring-cloud-starter-circuitbreaker-resilience4j</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-aop</artifactId>
+    </dependency>
+</dependencies>
+```
+
+Important: For the annotations used below, use the Resilience4j Spring Boot starter rather than the Spring Cloud CircuitBreaker starter.
+
+Use this dependency instead:
+
+xml
+
+```xml
+
+<dependency>
+    <groupId>io.github.resilience4j</groupId>
+    <artifactId>resilience4j-spring-boot3</artifactId>
+    <version>2.2.0</version>
+</dependency>
+```
+
+## 3. Order Service configuration
+
+`application.yml`
+
+yaml
+
+```yaml
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+payment:
+  service:
+    url: http://localhost:8082
+
+resilience4j:
+
+  circuitbreaker:
+    instances:
+      paymentService:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+
+  ratelimiter:
+    instances:
+      paymentService:
+        limitForPeriod: 10
+        limitRefreshPeriod: 1s
+        timeoutDuration: 0
+
+  bulkhead:
+    instances:
+      paymentService:
+        maxConcurrentCalls: 5
+        maxWaitDuration: 0
+
+  retry:
+    instances:
+      paymentService:
+        maxAttempts: 2
+        waitDuration: 500ms
+```
+
+This configuration means:
+
+- Maximum 10 calls per second through the rate limiter.
+- Maximum 5 concurrent calls through the bulkhead.
+- Circuit breaker opens when the configured failure threshold is reached.
+- Retry allows one additional attempt.
+
+## 4. Order Service main class
+
+`OrderServiceApplication.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class OrderServiceApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+            OrderServiceApplication.class, args
+        );
+    }
+}
+```
+
+## 5. Create DTO
+
+`PaymentRequest.java`
+
+java
+
+```java
+
+package com.example.order;
+
+public record PaymentRequest(
+    String orderId,
+    double amount
+) {}
+```
+
+`PaymentResponse.java`
+
+java
+
+```java
+
+package com.example.order;
+
+public record PaymentResponse(
+    String status,
+    String message
+) {}
+```
+
+## 6. Create Payment Client
+
+This class communicates with Payment Service.
+
+`PaymentClient.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+@Configuration
+class PaymentClientConfig {
+
+    @Bean
+    RestClient paymentRestClient(
+        @Value("${payment.service.url}") String url) {
+
+        return RestClient.builder()
+            .baseUrl(url)
+            .build();
+    }
+}
+
+@Component
+class PaymentClient {
+
+    private final RestClient restClient;
+
+    PaymentClient(RestClient paymentRestClient) {
+        this.restClient = paymentRestClient;
+    }
+
+    public PaymentResponse processPayment(
+        PaymentRequest request) {
+
+        return restClient.post()
+            .uri("/payments")
+            .body(request)
+            .retrieve()
+            .body(PaymentResponse.class);
+    }
+}
+```
+
+## 7. Implement Resilience4j protections
+
+This is the most important part.
+
+`OrderService.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.retry.annotation.Retry;
+
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderService {
+
+    private final PaymentClient paymentClient;
+
+    public OrderService(PaymentClient paymentClient) {
+        this.paymentClient = paymentClient;
+    }
+
+    @RateLimiter(name = "paymentService")
+    @Bulkhead(name = "paymentService")
+    @CircuitBreaker(
+        name = "paymentService",
+        fallbackMethod = "paymentFallback"
+    )
+    @Retry(name = "paymentService")
+    public PaymentResponse placeOrder(
+        PaymentRequest request) {
+
+        System.out.println(
+            "Calling Payment Service for: "
+            + request.orderId()
+        );
+
+        return paymentClient.processPayment(request);
+    }
+
+    public PaymentResponse paymentFallback(
+        PaymentRequest request,
+        Throwable exception) {
+
+        System.out.println(
+            "Payment Service unavailable: "
+            + exception.getMessage()
+        );
+
+        return new PaymentResponse(
+            "PENDING",
+            "Payment service is busy. Please try again later."
+        );
+    }
+}
+```
+
+How this works:
+
+- RateLimiter rejects requests exceeding the configured rate.
+- Bulkhead limits concurrent requests.
+- CircuitBreaker stops calls when the downstream service is unhealthy.
+- Retry attempts to recover from temporary failures.
+- Fallback returns a controlled response instead of propagating the failure directly to the client.
+
+Note: These annotations use Spring AOP proxies. Call the protected method through the injected Spring bean, not through self-invocation.
+
+## 8. Create Order Controller
+
+`OrderController.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping
+    public PaymentResponse createOrder(
+        @RequestBody PaymentRequest request) {
+
+        return orderService.placeOrder(request);
+    }
+}
+```
+
+## 9. Create Payment Service
+
+Now implement the downstream service.
+
+`PaymentServiceApplication.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class PaymentServiceApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+            PaymentServiceApplication.class, args
+        );
+    }
+}
+```
+
+`application.yml`
+
+yaml
+
+```yaml
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: payment-service
+```
+
+`PaymentController.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/payments")
+public class PaymentController {
+
+    @PostMapping
+    public PaymentResponse processPayment(
+        @RequestBody PaymentRequest request)
+        throws InterruptedException {
+
+        // Simulate a slow payment service
+        Thread.sleep(3000);
+
+        System.out.println(
+            "Processing payment for order: "
+            + request.orderId()
+        );
+
+        return new PaymentResponse(
+            "SUCCESS",
+            "Payment completed successfully"
+        );
+    }
+}
+
+record PaymentRequest(String orderId, double amount) {}
+
+record PaymentResponse(String status, String message) {}
+```
+
+## 10. Configure request timeouts
+
+A timeout prevents Order Service from waiting indefinitely for Payment Service.
+
+Update `PaymentClientConfig` in Order Service:
+
+java
+
+```java
+
+@Configuration
+class PaymentClientConfig {
+
+    @Bean
+    RestClient paymentRestClient(
+        @Value("${payment.service.url}") String url) {
+
+        var httpClient = java.net.http.HttpClient
+            .newBuilder()
+            .connectTimeout(
+                java.time.Duration.ofSeconds(2)
+            )
+            .build();
+
+        var factory =
+            new org.springframework.http.client
+                .JdkClientHttpRequestFactory(httpClient);
+
+        factory.setReadTimeout(
+            java.time.Duration.ofSeconds(2)
+        );
+
+        return RestClient.builder()
+            .baseUrl(url)
+            .requestFactory(factory)
+            .build();
+    }
+}
+```
+
+Now, if Payment Service takes longer than two seconds to respond, the HTTP request times out.
+
+## 11. Test the application
+
+Start both applications:
+
+- Order Service: `localhost:8081`
+- Payment Service: `localhost:8082`
+
+Send this request using Postman:
+
+POST `http://localhost:8081/orders`
+
+Request body:
+
+json
+
+```json
+{
+  "orderId": "ORD101",
+  "amount": 5000
+}
+```
+
+Expected response when Payment Service is healthy:
+
+json
+
+```json
+{
+  "status": "SUCCESS",
+  "message": "Payment completed successfully"
+}
+```
+
+When Payment Service is slow or unavailable, the request can time out and the resilience mechanisms can prevent excessive calls.
+
+A possible fallback response is:
+
+json
+
+```json
+{
+  "status": "PENDING",
+  "message": "Payment service is busy. Please try again later."
+}
+```
+
+The exact fallback behavior depends on which resilience mechanism rejects the request and the configured aspect order. For production, configure and test fallback handling for rate-limit and bulkhead exceptions separately as well.
+
+## 12. What happens when Payment Service is overloaded?
+
+1. Client sends 1,000 requests
+   Order Service receives a large volume of requests.
+2. Rate Limiter
+   Allows only the configured number of calls per second.
+3. Bulkhead
+   Allows at most five concurrent calls to Payment Service.
+4. Timeout
+   Stops waiting for slow responses after two seconds.
+5. Circuit Breaker
+   Opens when the configured failure threshold is reached, preventing further calls temporarily.
+6. Fallback
+   Returns a controlled response when the configured fallback handles the failure.
+
+## 13. Production considerations
+
+For a real payment system, also consider:
+
+- Use idempotency keys to prevent duplicate payments during retries.
+- Do not blindly retry payment operations that might already have succeeded.
+- Use Kafka or RabbitMQ if asynchronous processing and durable buffering are required.
+- Configure connection pool limits and thread pool limits.
+- Monitor circuit-breaker state, request latency, error rate, and rejected calls using Actuator and Micrometer.
+- Use a durable payment status such as `PENDING` and reconcile uncertain payment outcomes.
+
+## 14. Interview-ready explanation
+
+If the interviewer asks, "How do you ensure one microservice cannot overload another?", you can answer:
+
+"In my Spring Boot microservices architecture, I use Resilience4j to protect downstream services.
+
+For example, when Order Service calls Payment Service:
+
+1. Rate Limiter controls the number of requests.
+2. Bulkhead limits concurrent requests.
+3. Timeout prevents indefinite waiting.
+4. Circuit Breaker stops calls when Payment Service repeatedly fails.
+5. Retry handles temporary failures carefully.
+6. Fallback provides controlled failure handling.
+
+For high-volume asynchronous communication, I also use Kafka to buffer messages.
+
+This prevents cascading failures and improves the availability and stability of the overall microservices architecture."
+
+Important distinction: Resilience4j protects synchronous service-to-service calls; Kafka provides asynchronous buffering. Together, these techniques help build resilient microservices.
+
 ### Q58. What is the difference between orchestration and choreography in microservices?
 Orchestration
 
@@ -5181,6 +5746,225 @@ Payment Service
 v
 PaymentCompleted
 Choose based on workflow complexity, ownership, observability, and recovery requirements.
+
+---
+# Q58. What is the difference between Orchestration and Choreography in Microservices?
+
+Answer:
+
+Orchestration and Choreography are two different approaches to managing communication and coordination between multiple microservices in a distributed system.
+
+## 1. Orchestration
+
+In orchestration, a central controller (Orchestrator) manages the entire workflow and tells individual microservices what actions to perform.
+
+Each microservice executes its assigned task and sends the response back to the orchestrator.
+
+Example: Order Processing
+
+Suppose a customer places an order.
+
+1. Order Service receives the order.
+2. Order Orchestrator calls Payment Service.
+3. After successful payment, it calls Inventory Service.
+4. Then it calls Shipping Service.
+5. Finally, it updates the order status.
+
+Orchestrating in Microservices : Centralized & Decentralized | by Nikhil Jha | Oct, 2023 | Medium | Embracing Microservices
+
+[medium.com](<https://medium.com/embracing-microservices/orchestrating-in-microservices-centralized-decentralized-856019899ad7?utm_source=chatgpt.com>)
+
+Example using Spring Boot:
+
+java
+
+```java
+@Service
+public class OrderOrchestrator {
+
+    public void processOrder(Order order) {
+
+        paymentService.processPayment(order);
+
+        inventoryService.updateInventory(order);
+
+        shippingService.createShipment(order);
+
+        orderService.updateStatus(
+            order.getId(), "COMPLETED"
+        );
+    }
+}
+```
+
+Here, Order Orchestrator controls the complete business workflow.
+
+## 2. Choreography
+
+In choreography, there is no central controller managing the complete workflow.
+
+Each microservice independently listens for events and performs its responsibility.
+
+Services communicate through an event broker such as Kafka or RabbitMQ.
+
+Example: Order Processing
+
+1. Order Service creates an order and publishes `OrderCreated`.
+2. Payment Service listens for `OrderCreated` and processes payment.
+3. Payment Service publishes `PaymentCompleted`.
+4. Inventory Service listens for `PaymentCompleted` and updates inventory.
+5. Inventory Service publishes `InventoryUpdated`.
+6. Shipping Service listens for `InventoryUpdated` and creates a shipment.
+
+Event-Driven Microservices Architecture | Conduktor
+
+[conduktor.io](<https://www.conduktor.io/glossary/event-driven-microservices-architecture?utm_source=chatgpt.com>)
+
+Example using Spring Boot and Kafka:
+
+Order Service publishes an event:
+
+java
+
+```java
+kafkaTemplate.send(
+    "order-events",
+    new OrderCreated(orderId)
+);
+```
+
+Payment Service listens:
+
+java
+
+```java
+@KafkaListener(topics = "order-events")
+public void processPayment(OrderCreated event) {
+
+    paymentService.process(event.orderId());
+
+    kafkaTemplate.send(
+        "payment-events",
+        new PaymentCompleted(event.orderId())
+    );
+}
+```
+
+Inventory Service listens:
+
+java
+
+```java
+@KafkaListener(topics = "payment-events")
+public void updateInventory(PaymentCompleted event) {
+
+    inventoryService.update(event.orderId());
+
+    kafkaTemplate.send(
+        "inventory-events",
+        new InventoryUpdated(event.orderId())
+    );
+}
+```
+
+Each service independently reacts to events without a central orchestrator.
+
+## 3. Key Differences
+
+| Feature | Orchestration | Choreography |
+| --- | --- | --- |
+| Controller | Central orchestrator | No central controller |
+| Communication | Command-based | Event-based |
+| Coupling | More centralized coordination | Usually more decentralized |
+| Complexity | Easier to understand initially | Can become complex with many events |
+| Scalability | Depends on orchestrator design | Services can scale independently |
+| Failure handling | Managed through workflow | Managed through events and consumers |
+| Monitoring | Central workflow visibility | Requires distributed event tracing |
+| Best suited for | Complex workflows | Event-driven systems |
+
+## 4. Real-World Example
+
+Consider an e-commerce application.
+
+Orchestration flow
+
+Order Orchestrator
+
+Controls the workflow
+
+Payment
+
+Inventory
+
+Shipping
+
+Choreography flow
+
+Order Service
+
+Publishes OrderCreated
+
+Kafka Event
+
+Payment Service
+
+Publishes PaymentCompleted
+
+Kafka Event
+
+Inventory Service
+
+Publishes InventoryUpdated
+
+Kafka Event
+
+Shipping Service
+
+Creates shipment
+
+## 5. What happens if Payment Service fails?
+
+In Orchestration:
+
+- The orchestrator detects the payment failure.
+- It can retry the payment operation.
+- It can execute a compensating transaction if necessary.
+- It can update the order status to FAILED.
+
+In Choreography:
+
+- Payment Service publishes a payment failure event.
+- Other interested services consume that event.
+- Order Service can update the order status.
+- Compensation is coordinated through additional events.
+
+Both approaches can implement the Saga pattern to manage distributed transactions.
+
+## 6. When should we use each approach?
+
+| Scenario | Recommended approach |
+| --- | --- |
+| Complex business workflow | Orchestration |
+| Many independent event consumers | Choreography |
+| Centralized workflow monitoring | Orchestration |
+| Loosely coupled event-driven architecture | Choreography |
+| Complex compensation logic | Often orchestration |
+| Asynchronous event processing | Often choreography |
+
+## 7. Interview Conclusion
+
+"Orchestration uses a central controller to coordinate multiple microservices, whereas choreography uses events where each microservice independently reacts to events published by other services.
+
+For example, in an e-commerce application, we can use orchestration to control the complete order-processing workflow, or choreography using Kafka events to coordinate Order, Payment, Inventory, and Shipping services.
+
+Both approaches are useful depending on business complexity, scalability, and coupling requirements."
+
+Easy way to remember:
+
+- Orchestration = One leader controls everyone.
+- Choreography = Everyone reacts to events independently.
+
+---
 
 ## 15. Common Interview Traps
     These are common questions where technically correct but incomplete answers can hurt an interview.
@@ -5517,6 +6301,8 @@ Allows time for application startup
 HPA
 
 Horizontal Pod Autoscaler
+
+---
 
 ## 17. Advanced Spring Boot and Spring Cloud Questions
 ### Q59. What is the difference between Spring Cloud Config Server and Kubernetes ConfigMap?
