@@ -1644,6 +1644,1402 @@ I would investigate in this order:
 
 The cause may be missing instrumentation, broken propagation, sampling, dropped telemetry, or a backend query issue. Missing spans do not necessarily mean that the underlying operation never happened.
 
+---
+# Q37. How would you troubleshoot a trace that is missing spans? Complete Code Example
+
+Answer:
+
+When a distributed trace is missing spans, I troubleshoot the complete observability pipeline, starting from instrumentation and ending with the tracing backend.
+
+For example, suppose an application has three microservices:
+
+- Order Service
+- Payment Service
+- Inventory Service
+
+The expected trace is:
+
+text
+
+```text
+Order Service
+    |
+    |---- Payment Service
+    |         |
+    |         |---- Database
+    |
+    |---- Inventory Service
+              |
+              |---- Database
+```
+
+But in Jaeger or Grafana Tempo, I can see only Order Service and Payment Service.
+
+This means some spans might not have been created, propagated, recorded, exported, or stored.
+
+## 1. Common reasons for missing spans
+
+| Possible issue | What to check |
+| --- | --- |
+| Missing instrumentation | OpenTelemetry agent or SDK configuration |
+| Context propagation failure | Trace ID and Span ID in HTTP headers |
+| Sampling | Head-based or tail-based sampling configuration |
+| Exporter failure | OTLP endpoint and exporter logs |
+| Collector drops data | Collector memory, queues and batch processor |
+| Async execution | Context propagation across threads |
+| Incorrect configuration | Service name and endpoint |
+| Backend issues | Jaeger or Tempo ingestion and retention |
+
+## 2. Architecture for troubleshooting
+
+Order Service
+
+OpenTelemetry instrumentation
+
+W3C Trace Context headers
+
+Payment Service
+
+HTTP server and client spans
+
+OpenTelemetry Collector
+
+Receive → Process → Export
+
+Jaeger / Grafana Tempo
+
+Visualize complete distributed traces
+
+Let's implement a working Spring Boot example to identify missing spans.
+
+## 3. Create the Spring Boot project
+
+We will use:
+
+- Java 17+
+- Spring Boot 3.x
+- Micrometer Tracing
+- OpenTelemetry
+- OpenTelemetry Collector
+- Jaeger
+
+### Maven dependencies
+
+Add these dependencies to both Order Service and Payment Service.
+
+`pom.xml`
+
+xml
+
+```xml
+
+<dependencies>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <!-- Micrometer tracing with OpenTelemetry -->
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <!-- Export traces using OTLP -->
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+</dependencies>
+```
+
+## 4. Configure OpenTelemetry in Order Service
+
+`application.yml`
+
+yaml
+
+```yaml
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
+```
+
+Important configurations:
+
+- `sampling.probability: 1.0` means sample 100% of traces for this troubleshooting example.
+- OTLP endpoint sends trace data to the OpenTelemetry Collector.
+- Logging pattern includes trace ID and span ID.
+
+For production, use an appropriate sampling strategy rather than sampling every trace.
+
+## 5. Create Order Service
+
+`OrderServiceApplication.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class OrderServiceApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+            OrderServiceApplication.class, args
+        );
+    }
+}
+```
+
+### Create Order Controller
+
+`OrderController.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping
+    public String createOrder() {
+
+        orderService.processOrder();
+
+        return "Order created successfully";
+    }
+}
+```
+
+### Create Order Service with custom spans
+
+`OrderService.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class OrderService {
+
+    private final Tracer tracer;
+    private final RestClient restClient;
+
+    public OrderService(
+        Tracer tracer,
+        RestClient.Builder builder) {
+
+        this.tracer = tracer;
+
+        this.restClient = builder
+            .baseUrl("http://localhost:8082")
+            .build();
+    }
+
+    public void processOrder() {
+
+        Span span = tracer.nextSpan()
+            .name("process-order")
+            .start();
+
+        try (Tracer.SpanInScope scope =
+                 tracer.withSpan(span)) {
+
+            span.tag("order.id", "ORD101");
+
+            System.out.println(
+                "Processing order..."
+            );
+
+            // Call Payment Service
+            String paymentResponse = restClient
+                .post()
+                .uri("/payments")
+                .retrieve()
+                .body(String.class);
+
+            System.out.println(paymentResponse);
+
+        } catch (Exception exception) {
+
+            span.error(exception);
+            throw exception;
+
+        } finally {
+
+            span.end();
+        }
+    }
+}
+```
+
+Important: We inject Spring Boot's auto-configured `RestClient.Builder`. This allows Micrometer's HTTP observation instrumentation to create client spans and propagate trace context.
+
+## 6. Create Payment Service
+
+`application.yml`
+
+yaml
+
+```yaml
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: payment-service
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
+```
+
+`PaymentServiceApplication.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class PaymentServiceApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+            PaymentServiceApplication.class, args
+        );
+    }
+}
+```
+
+### Create Payment Controller
+
+`PaymentController.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/payments")
+public class PaymentController {
+
+    private final Tracer tracer;
+
+    public PaymentController(Tracer tracer) {
+        this.tracer = tracer;
+    }
+
+    @PostMapping
+    public String processPayment() {
+
+        Span span = tracer.nextSpan()
+            .name("process-payment")
+            .start();
+
+        try (Tracer.SpanInScope scope =
+                 tracer.withSpan(span)) {
+
+            span.tag("payment.method", "CARD");
+
+            System.out.println(
+                "Processing payment..."
+            );
+
+            // Simulate payment processing
+            Thread.sleep(500);
+
+            return "Payment successful";
+
+        } catch (Exception exception) {
+
+            span.error(exception);
+
+            throw new RuntimeException(exception);
+
+        } finally {
+
+            span.end();
+        }
+    }
+}
+```
+
+The HTTP server instrumentation creates the incoming server span, and our custom code creates an additional `process-payment` span.
+
+## 7. Configure OpenTelemetry Collector
+
+The Collector receives spans from both services, processes them and exports them to Jaeger.
+
+`otel-collector-config.yaml`
+
+yaml
+
+```yaml
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+exporters:
+  debug:
+    verbosity: detailed
+
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug, otlp/jaeger]
+```
+
+This configuration helps us inspect spans at the Collector before they reach Jaeger.
+
+## 8. Run Jaeger and OpenTelemetry Collector using Docker
+
+`docker-compose.yml`
+
+yaml
+
+```yaml
+
+services:
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.65
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    container_name: otel-collector
+    command:
+      - "--config=/etc/otelcol-contrib/config.yaml"
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - jaeger
+```
+
+Start the infrastructure:
+
+bash
+
+```bash
+docker compose up -d
+```
+
+Start both Spring Boot applications.
+
+- Order Service: port 8081
+- Payment Service: port 8082
+- OpenTelemetry Collector: port 4318
+- Jaeger UI: port 16686
+
+## 9. Test the distributed trace
+
+Send a request using Postman or curl.
+
+bash
+
+```bash
+curl -X POST http://localhost:8081/orders
+```
+
+Expected response:
+
+text
+
+```text
+Order created successfully
+```
+
+Open Jaeger:
+
+[Open Jaeger UI](<http://localhost:16686?utm_source=chatgpt.com>)
+
+Select `order-service` and click Find Traces.
+
+You should see a trace similar to this:
+
+Expected distributed trace
+
+Expected
+
+order-service
+
+HTTP POST /orders — server span
+
+process-order
+
+Custom span
+
+HTTP POST /payments
+
+HTTP client span
+
+payment-service
+
+HTTP POST /payments — server span
+
+process-payment
+
+Custom span
+
+All spans should share the same trace ID, while each span has its own span ID.
+
+## 10. How to troubleshoot missing spans
+
+Now let's deliberately investigate some common problems.
+
+### Problem 1: Trace ID is different between services
+
+Reason: Trace context is not being propagated.
+
+For W3C Trace Context, the HTTP request should contain a header like:
+
+http
+
+```http
+traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+Check:
+
+- Is the traceparent header present?
+- Is the HTTP client instrumented?
+- Are you using Spring's auto-configured RestClient.Builder?
+- Is a proxy or gateway removing tracing headers?
+
+If the trace ID changes between services, investigate context propagation.
+
+### Problem 2: Custom spans are missing
+
+Reason: Span creation or lifecycle management may be incorrect.
+
+Check that:
+
+- The span is started.
+- The span is ended.
+- The span is created using the configured tracer.
+- The span is not accidentally created with an unrelated trace context.
+
+Example:
+
+java
+
+```java
+Span span = tracer.nextSpan()
+    .name("payment-processing")
+    .start();
+
+try (Tracer.SpanInScope scope =
+         tracer.withSpan(span)) {
+
+    // Business logic
+
+} finally {
+    span.end();
+}
+```
+
+### Problem 3: Spans disappear during asynchronous execution
+
+Reason: Trace context may not propagate across manually created threads.
+
+For example, this is problematic:
+
+java
+
+```java
+new Thread(() -> {
+    paymentService.processPayment();
+}).start();
+```
+
+The new thread may not inherit the current tracing context.
+
+Use Spring's context-propagating task executor instead.
+
+For example:
+
+java
+
+```java
+@Configuration
+public class AsyncConfig {
+
+    @Bean
+    public ContextPropagatingTaskDecorator
+        contextPropagatingTaskDecorator() {
+
+        return new ContextPropagatingTaskDecorator();
+    }
+
+    @Bean
+    public ThreadPoolTaskExecutor taskExecutor(
+        ContextPropagatingTaskDecorator decorator) {
+
+        ThreadPoolTaskExecutor executor =
+            new ThreadPoolTaskExecutor();
+
+        executor.setCorePoolSize(5);
+        executor.setMaxPoolSize(10);
+        executor.setQueueCapacity(100);
+
+        executor.setTaskDecorator(decorator);
+
+        executor.initialize();
+
+        return executor;
+    }
+}
+```
+
+Required import:
+
+java
+
+```java
+import org.springframework.core.task.support
+    .ContextPropagatingTaskDecorator;
+```
+
+This requires Micrometer Context Propagation support and proper task-executor configuration.
+
+### Problem 4: Collector is dropping spans
+
+Check Collector logs:
+
+bash
+
+```bash
+docker logs otel-collector
+```
+
+Look for:
+
+- Export failures.
+- Queue capacity issues.
+- Memory limiter activation.
+- Receiver errors.
+- Network connectivity problems.
+
+Also inspect Collector internal telemetry, especially receiver accepted/refused spans, processor dropped spans, and exporter sent/failed spans.
+
+### Problem 5: Sampling is dropping spans
+
+For troubleshooting, temporarily configure:
+
+yaml
+
+```yaml
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+```
+
+This helps determine whether sampling is responsible.
+
+Remember that tail-based sampling can also discard an entire trace at the Collector, depending on its policy.
+
+## 11. Check whether spans are being dropped
+
+The most useful troubleshooting technique is to check each stage independently.
+
+| Pipeline stage | What to verify |
+| --- | --- |
+| Application | Are spans being created? |
+| Instrumentation | Is context propagation working? |
+| Exporter | Are spans successfully exported? |
+| Collector receiver | Are spans accepted? |
+| Collector processor | Are spans dropped or filtered? |
+| Collector exporter | Are spans successfully sent? |
+| Jaeger | Are traces stored and displayed? |
+
+Useful commands:
+
+bash
+
+```bash
+# Check Collector logs
+docker logs otel-collector
+
+# Check Jaeger logs
+docker logs jaeger
+
+# Check running containers
+docker ps
+
+# Check Order Service health
+curl http://localhost:8081/actuator/health
+```
+
+Docker configuration correction: In the Compose example, publish port 4317 only if needed. Both Jaeger and Collector cannot bind the same host port. Since the applications use OTLP HTTP on 4318, you can remove the Collector's `4317:4317` mapping.
+
+## 12. Production troubleshooting checklist
+
+When I encounter missing spans in production, I follow this sequence:
+
+- [ ]Verify OpenTelemetry instrumentation.
+- [ ]Check trace ID propagation between microservices.
+- [ ]Verify sampling configuration.
+- [ ]Check HTTP client and server instrumentation.
+- [ ]Verify asynchronous context propagation.
+- [ ]Check OTLP exporter endpoint and connectivity.
+- [ ]Inspect Collector receiver and processor metrics.
+- [ ]Check Collector memory and queue utilization.
+- [ ]Inspect exporter failures.
+- [ ]Verify Jaeger or Tempo ingestion.
+
+## 13. Interview-ready answer
+
+If the interviewer asks, "How would you troubleshoot a trace that is missing spans?", you can answer:
+
+"First, I identify which service or operation is missing from the distributed trace.
+
+Then I troubleshoot the OpenTelemetry pipeline step by step.
+
+1. I verify that instrumentation is enabled in the missing microservice.
+2. I check whether trace context, such as trace ID and span ID, is propagated through HTTP headers.
+3. I verify sampling configuration to ensure spans are not being discarded.
+4. I check asynchronous execution because context propagation can fail across threads.
+5. I inspect the OTLP exporter configuration and application logs.
+6. I check OpenTelemetry Collector metrics to identify dropped spans or export failures.
+7. Finally, I verify whether Jaeger or Grafana Tempo successfully receives and stores the spans.
+
+I also use 100% sampling temporarily in a controlled troubleshooting environment to identify sampling-related issues.
+
+This approach helps me identify whether the problem is in instrumentation, context propagation, sampling, exporting, Collector processing, or the tracing backend."
+
+Remember this troubleshooting sequence:
+
+Application → Propagation → Sampling → Exporter → Collector → Jaeger / Tempo
+
+---
+
+# Correlation ID, MDC, Trace ID, Span ID, and Distributed Tracing using Spring Boot
+
+These concepts are very important in microservices interviews, especially when troubleshooting production issues across multiple services.
+
+Let's understand each concept with a practical Spring Boot example.
+
+## 1. Understand the difference
+
+| Concept | Meaning | Example |
+| --- | --- | --- |
+| Correlation ID | Identifies a complete business request across services | `CORR-101` |
+| Trace ID | Identifies one distributed trace | `abc123...` |
+| Span ID | Identifies one operation within a trace | `span001` |
+| Parent Span ID | Identifies the parent operation | `span000` |
+| MDC | Stores diagnostic information in logging context | traceId, correlationId |
+| Log | Records an application event | Payment processed |
+
+### Simple explanation
+
+- Correlation ID: Helps identify all logs belonging to the same business request.
+- Trace ID: Connects all spans belonging to one distributed transaction.
+- Span ID: Identifies an individual operation inside that transaction.
+- MDC: Makes these IDs automatically available in application logs.
+
+## 2. Real-world microservices example
+
+Suppose a customer places an order.
+
+The request travels through three microservices:
+
+1. Order Service
+2. Payment Service
+3. Inventory Service
+
+Client
+
+Correlation ID: CORR-101
+
+Order Service
+
+Span ID: SPAN-001Trace ID: TRACE-ABC
+
+Correlation ID: CORR-101
+
+Payment Service
+
+Span ID: SPAN-002Trace ID: TRACE-ABC
+
+Correlation ID: CORR-101
+
+Inventory Service
+
+Span ID: SPAN-003Trace ID: TRACE-ABC
+
+Correlation ID: CORR-101
+
+Notice:
+
+- Correlation ID remains the same.
+- Trace ID remains the same.
+- Span ID changes for each operation.
+
+This makes it easy to find the complete request across multiple microservices.
+
+## 3. How MDC works in Spring Boot
+
+MDC stands for Mapped Diagnostic Context.
+
+It is provided by logging frameworks such as SLF4J with Logback.
+
+MDC allows us to store values such as:
+
+java
+
+```java
+MDC.put("correlationId", "CORR-101");
+MDC.put("traceId", "TRACE-ABC");
+MDC.put("spanId", "SPAN-001");
+```
+
+Then we can use these values automatically in logs.
+
+Example:
+
+java
+
+```java
+log.info("Order processing started");
+log.info("Payment processing started");
+log.info("Order processing completed");
+```
+
+Output:
+
+text
+
+```text
+[CORR-101] [TRACE-ABC] [SPAN-001]
+Order processing started
+
+[CORR-101] [TRACE-ABC] [SPAN-002]
+Payment processing started
+```
+
+We do not need to pass these IDs manually into every log statement.
+
+Important: MDC is generally thread-local. It does not automatically propagate to arbitrary asynchronous threads. Use context propagation or explicitly manage and restore MDC when moving work between threads.
+
+## 4. Complete Spring Boot implementation
+
+Let's implement two microservices:
+
+- Order Service – port 8081
+- Payment Service – port 8082
+
+We will implement:
+
+- Correlation ID generation.
+- MDC logging.
+- Automatic Trace ID and Span ID.
+- HTTP header propagation.
+- Distributed tracing using Micrometer and OpenTelemetry.
+
+### Step 1: Add dependencies
+
+Add these dependencies to both services.
+
+`pom.xml`
+
+xml
+
+```xml
+
+<dependencies>
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+</dependencies>
+```
+
+Spring Boot's dependency management should manage compatible versions.
+
+### Step 2: Configure application.yml
+
+Order Service:
+
+yaml
+
+```yaml
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+```
+
+Payment Service:
+
+yaml
+
+```yaml
+server:
+  port: 8082
+
+spring:
+  application:
+    name: payment-service
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+```
+
+### Step 3: Create Correlation ID Filter
+
+This filter generates a correlation ID for every incoming request.
+
+If a valid correlation ID already exists, it reuses that ID.
+
+`CorrelationIdFilter.java`
+
+java
+
+```java
+
+package com.example.common;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.slf4j.MDC;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.UUID;
+
+@Component
+public class CorrelationIdFilter
+        extends OncePerRequestFilter {
+
+    private static final String HEADER =
+        "X-Correlation-ID";
+
+    private static final String MDC_KEY =
+        "correlationId";
+
+    @Override
+    protected void doFilterInternal(
+        HttpServletRequest request,
+        HttpServletResponse response,
+        FilterChain filterChain)
+        throws ServletException, IOException {
+
+        String correlationId =
+            request.getHeader(HEADER);
+
+        // Validate incoming ID
+        if (correlationId == null ||
+            !correlationId.matches("[a-zA-Z0-9_-]{1,64}")) {
+
+            correlationId = UUID.randomUUID().toString();
+        }
+
+        try {
+            MDC.put(MDC_KEY, correlationId);
+
+            response.setHeader(
+                HEADER, correlationId
+            );
+
+            filterChain.doFilter(request, response);
+
+        } finally {
+            MDC.remove(MDC_KEY);
+        }
+    }
+}
+```
+
+What happens here?
+
+1. Request comes into Order Service.
+2. Filter checks `X-Correlation-ID`.
+3. If missing or invalid, a new UUID is generated.
+4. Correlation ID is stored in MDC.
+5. All logs within the request can access it.
+6. MDC is cleaned up after request processing.
+
+### Step 4: Configure logging pattern
+
+`logback-spring.xml`
+
+xml
+
+```xml
+
+<configuration>
+
+    <include resource=
+        "org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <include resource=
+        "org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <property name="CONSOLE_LOG_PATTERN"
+        value="%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level [%X{correlationId:-}] [%X{traceId:-}] [%X{spanId:-}] %logger{36} - %msg%n"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+</configuration>
+```
+
+Now our logs automatically display:
+
+- Correlation ID
+- Trace ID
+- Span ID
+
+Micrometer Tracing populates `traceId` and `spanId` in MDC when a tracing span is active. Our custom filter populates `correlationId`.
+
+### Step 5: Propagate Correlation ID to downstream services
+
+We must forward the correlation ID from Order Service to Payment Service.
+
+Create a `RestClient` configuration.
+
+`RestClientConfig.java`
+
+java
+
+```java
+
+package com.example.order.config;
+
+import org.slf4j.MDC;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestClient;
+
+@Configuration
+public class RestClientConfig {
+
+    @Bean
+    public RestClient paymentRestClient(
+        RestClient.Builder builder) {
+
+        return builder
+            .baseUrl("http://localhost:8082")
+            .requestInterceptor(
+                (request, body, execution) -> {
+
+                    String correlationId =
+                        MDC.get("correlationId");
+
+                    if (correlationId != null) {
+                        request.getHeaders().set(
+                            "X-Correlation-ID",
+                            correlationId
+                        );
+                    }
+
+                    return execution.execute(
+                        request, body
+                    );
+                }
+            )
+            .build();
+    }
+}
+```
+
+Important: We use Spring Boot's auto-configured `RestClient.Builder`. Its Micrometer HTTP observation instrumentation propagates the W3C `traceparent` header automatically. Our interceptor separately propagates the business correlation ID.
+
+### Step 6: Create Order Service
+
+`OrderService.java`
+
+java
+
+```java
+
+package com.example.order.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+@Service
+public class OrderService {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(OrderService.class);
+
+    private final RestClient paymentRestClient;
+
+    public OrderService(RestClient paymentRestClient) {
+        this.paymentRestClient = paymentRestClient;
+    }
+
+    public String processOrder() {
+
+        log.info("Order processing started");
+
+        String response = paymentRestClient
+            .post()
+            .uri("/payments")
+            .retrieve()
+            .body(String.class);
+
+        log.info("Payment response received");
+
+        log.info("Order processing completed");
+
+        return response;
+    }
+}
+```
+
+`OrderController.java`
+
+java
+
+```java
+
+package com.example.order.controller;
+
+import com.example.order.service.OrderService;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping
+    public String createOrder() {
+        return orderService.processOrder();
+    }
+}
+```
+
+### Step 7: Create Payment Service
+
+`PaymentController.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/payments")
+public class PaymentController {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(PaymentController.class);
+
+    @PostMapping
+    public String processPayment() {
+
+        log.info("Payment processing started");
+
+        log.info("Payment validation completed");
+
+        log.info("Payment completed successfully");
+
+        return "Payment successful";
+    }
+}
+```
+
+Payment Service also uses the same `CorrelationIdFilter` implementation. Put it in a shared module or copy it into both services.
+
+## 5. Expected log output
+
+Call Order Service:
+
+bash
+
+```bash
+curl -X POST http://localhost:8081/orders \
+-H "X-Correlation-ID: CORR-101"
+```
+
+Response:
+
+text
+
+```text
+Payment successful
+```
+
+Order Service logs:
+
+text
+
+```text
+INFO [CORR-101] [abc123] [span001]
+Order processing started
+
+INFO [CORR-101] [abc123] [span001]
+Payment response received
+
+INFO [CORR-101] [abc123] [span001]
+Order processing completed
+```
+
+Payment Service logs:
+
+text
+
+```text
+INFO [CORR-101] [abc123] [span002]
+Payment processing started
+
+INFO [CORR-101] [abc123] [span002]
+Payment validation completed
+
+INFO [CORR-101] [abc123] [span002]
+Payment completed successfully
+```
+
+Notice:
+
+| Field | Order Service | Payment Service |
+| --- | --- | --- |
+| Correlation ID | CORR-101 | CORR-101 |
+| Trace ID | abc123 | abc123 |
+| Span ID | span001 | span002 |
+
+The IDs above are illustrative.
+
+## 6. How everything works together
+
+## Request lifecycle
+
+1. Client sends request
+   `X-Correlation-ID: CORR-101`
+2. Correlation ID Filter
+   Reads or generates the correlation ID and puts it in MDC.
+3. Micrometer Tracing
+   Creates the server span and trace context.
+4. Order Service calls Payment Service
+   Sends both `X-Correlation-ID` and `traceparent`.
+5. Payment Service receives request
+   Continues the distributed trace and adds the correlation ID to MDC.
+6. Logs and traces are exported
+   Logs contain correlation information, while spans are exported to Jaeger or Tempo.
+
+## 7. Difference between Correlation ID and Trace ID
+
+This is a very common interview question.
+
+| Correlation ID | Trace ID |
+| --- | --- |
+| Business-level request identifier | Distributed tracing identifier |
+| Can be generated by application | Generated by tracing instrumentation |
+| Usually passed through custom HTTP headers | Propagated using `traceparent` |
+| Helps search related logs | Helps visualize distributed execution |
+| Can span multiple traces if designed that way | Identifies one trace |
+
+Important: Correlation ID and Trace ID are not necessarily the same. A single business operation can even involve multiple distributed traces.
+
+## 8. Important interview questions
+
+Q1. Why do we use MDC?
+
+MDC stores contextual information such as correlation ID, trace ID and span ID, allowing us to include them automatically in logs.
+
+Q2. Does MDC automatically propagate between microservices?
+
+No. MDC is local to the application execution context. We must propagate correlation IDs through HTTP headers. Distributed tracing instrumentation propagates trace context through headers such as `traceparent`.
+
+Q3. Does MDC work with multithreading?
+
+Not automatically. MDC is generally thread-local. For asynchronous execution, use Micrometer Context Propagation or an appropriate context-aware executor.
+
+Q4. Who generates Trace ID and Span ID?
+
+OpenTelemetry instrumentation or the tracing implementation generates them. Micrometer Tracing integrates with the instrumentation and exposes them to Spring Boot applications.
+
+Q5. Can we use Correlation ID without OpenTelemetry?
+
+Yes. We can implement correlation IDs using a servlet filter, MDC and HTTP headers without any distributed tracing framework.
+
+Q6. Where can we visualize Trace ID and Span ID?
+
+- Jaeger
+- Grafana Tempo
+- Zipkin
+- Grafana with a supported tracing backend
+
+## 9. Final interview answer
+
+You can explain it like this:
+
+"In my Spring Boot microservices architecture, I use Correlation ID, MDC and Micrometer Tracing for end-to-end request tracking.
+
+When a request enters the application, a servlet filter generates or reads the correlation ID and stores it in MDC.
+
+Micrometer Tracing automatically generates Trace ID and Span ID and adds them to the logging context.
+
+When one microservice calls another, the correlation ID is propagated through a custom HTTP header, while trace context is automatically propagated using W3C Trace Context.
+
+As a result, I can search logs using the correlation ID and visualize the complete distributed request using the Trace ID in Jaeger or Grafana Tempo.
+
+This helps us troubleshoot production issues, identify slow services, and debug failures across multiple microservices."
+
+One important production note: Always clear MDC in a `finally` block, as shown in the filter. Otherwise, pooled threads can accidentally retain information from previous requests.
+
 ### Q38. How do you trace asynchronous Kafka communication?
 
 Answer: The producer creates or continues a trace and injects the appropriate tracing context into Kafka message headers. The consumer extracts that context and creates a related processing span.
@@ -1655,6 +3051,681 @@ The trace can then connect:
 Depending on the messaging pattern and tracing implementation, the relationship may be represented through parent-child spans or span links.
 
 I would verify that the Kafka instrumentation supports the client library and that context propagation works across the producer and consumer boundaries. Retries and dead-letter queues should also be instrumented so that failed processing can be investigated.
+
+---
+# Q38. How do you trace asynchronous Kafka communication in Spring Boot?
+
+Answer:
+
+To trace asynchronous Kafka communication, I use distributed tracing with OpenTelemetry or Micrometer Tracing.
+
+In synchronous communication, trace context is generally propagated through HTTP headers.
+
+In asynchronous Kafka communication, trace context must be propagated through Kafka message headers.
+
+For example, suppose we have three microservices:
+
+1. Order Service publishes an order event to Kafka.
+2. Payment Service consumes the event and processes payment.
+3. Inventory Service consumes the payment event and updates inventory.
+
+We need to maintain trace context across these asynchronous operations.
+
+## 1. Architecture
+
+Order Service
+
+Creates order and publishes OrderCreated
+
+Kafka message headers: traceparent
+
+Kafka: order-events
+
+Message broker
+
+Payment Service
+
+Consumes event and processes payment
+
+Kafka message headers: traceparent
+
+Kafka: payment-events
+
+Inventory Service
+
+Consumes event and updates inventory
+
+All services export their spans to OpenTelemetry Collector and Jaeger/Tempo.
+
+## 2. How trace context travels through Kafka
+
+Suppose Order Service generates:
+
+text
+
+```text
+Trace ID: abc123
+Span ID: span001
+```
+
+When it publishes a Kafka message, tracing instrumentation injects trace context into Kafka headers.
+
+Example:
+
+text
+
+```text
+Kafka Message Headers:
+
+traceparent:
+00-abc123...-span001-01
+```
+
+When Payment Service consumes the message, tracing instrumentation extracts the context and creates a consumer span.
+
+The trace ID is preserved, but the consumer span gets a new span ID.
+
+Important: Kafka does not automatically propagate tracing context by itself. The producer and consumer must have compatible instrumentation or explicit context propagation configured.
+
+## 3. Add Maven dependencies
+
+We will use Spring Boot 3.x, Java 17+, Spring Kafka and Micrometer Tracing.
+
+Add these dependencies to all three microservices.
+
+`pom.xml`
+
+xml
+
+```xml
+
+<dependencies>
+
+    <!-- REST API -->
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <!-- Kafka -->
+    <dependency>
+        <groupId>org.springframework.kafka</groupId>
+        <artifactId>spring-kafka</artifactId>
+    </dependency>
+
+    <!-- Monitoring -->
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <!-- Micrometer Tracing -->
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <!-- OTLP Exporter -->
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+</dependencies>
+```
+
+## 4. Configure Kafka and tracing
+
+For this example, enable automatic Kafka producer and consumer observations.
+
+`application.yml` – Order Service
+
+yaml
+
+```yaml
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+    template:
+      observation-enabled: true
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+```
+
+`application.yml` – Payment Service
+
+yaml
+
+```yaml
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: payment-service
+
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    consumer:
+      group-id: payment-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "com.example.events"
+        spring.json.value.default.type: com.example.events.OrderCreated
+
+    listener:
+      observation-enabled: true
+
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+    template:
+      observation-enabled: true
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+```
+
+`application.yml` – Inventory Service
+
+yaml
+
+```yaml
+
+server:
+  port: 8083
+
+spring:
+  application:
+    name: inventory-service
+
+  kafka:
+    bootstrap-servers: localhost:9092
+
+    consumer:
+      group-id: inventory-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "com.example.events"
+        spring.json.value.default.type: com.example.events.PaymentCompleted
+
+    listener:
+      observation-enabled: true
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
+```
+
+Important: Use a compatible Spring Boot 3.x and Spring Kafka version. The above observation properties are supported by modern Spring Kafka versions.
+
+## 5. Create event classes
+
+We need two Kafka events.
+
+`OrderCreated.java`
+
+java
+
+```java
+
+package com.example.events;
+
+public record OrderCreated(
+    String orderId,
+    double amount
+) {}
+```
+
+`PaymentCompleted.java`
+
+java
+
+```java
+
+package com.example.events;
+
+public record PaymentCompleted(
+    String orderId,
+    String paymentStatus
+) {}
+```
+
+For simplicity, these DTOs are shared between services through a common events module.
+
+## 6. Order Service – Kafka Producer
+
+When an order is created, Order Service publishes an event to Kafka.
+
+`OrderProducer.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import com.example.events.OrderCreated;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderProducer {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(OrderProducer.class);
+
+    private final KafkaTemplate<String, OrderCreated>
+        kafkaTemplate;
+
+    public OrderProducer(
+        KafkaTemplate<String, OrderCreated> kafkaTemplate) {
+
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    public void publishOrder(OrderCreated event) {
+
+        log.info("Publishing order event: {}",
+            event.orderId());
+
+        kafkaTemplate.send(
+            "order-events",
+            event.orderId(),
+            event
+        ).whenComplete((result, exception) -> {
+
+            if (exception != null) {
+                log.error("Failed to publish order event",
+                    exception);
+            } else {
+                log.info("Order event published successfully");
+            }
+        });
+    }
+}
+```
+
+Notice that we are using `KafkaTemplate`.
+
+Because producer observation is enabled, Spring Kafka creates a producer observation and propagates the trace context into Kafka headers.
+
+### Create Order Controller
+
+`OrderController.java`
+
+java
+
+```java
+
+package com.example.order;
+
+import com.example.events.OrderCreated;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    private final OrderProducer producer;
+
+    public OrderController(OrderProducer producer) {
+        this.producer = producer;
+    }
+
+    @PostMapping
+    public String createOrder(
+        @RequestBody OrderCreated order) {
+
+        producer.publishOrder(order);
+
+        return "Order event submitted to Kafka";
+    }
+}
+```
+
+## 7. Payment Service – Kafka Consumer and Producer
+
+Payment Service consumes the order event, processes payment and publishes another event.
+
+`PaymentConsumer.java`
+
+java
+
+```java
+
+package com.example.payment;
+
+import com.example.events.OrderCreated;
+import com.example.events.PaymentCompleted;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PaymentConsumer {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(PaymentConsumer.class);
+
+    private final KafkaTemplate<String, PaymentCompleted>
+        kafkaTemplate;
+
+    public PaymentConsumer(
+        KafkaTemplate<String, PaymentCompleted> kafkaTemplate) {
+
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    @KafkaListener(topics = "order-events")
+    public void processOrder(OrderCreated event) {
+
+        log.info("Received order: {}", event.orderId());
+
+        // Business logic
+        log.info("Processing payment");
+
+        PaymentCompleted paymentEvent =
+            new PaymentCompleted(
+                event.orderId(),
+                "SUCCESS"
+            );
+
+        log.info("Publishing payment completed event");
+
+        kafkaTemplate.send(
+            "payment-events",
+            event.orderId(),
+            paymentEvent
+        );
+    }
+}
+```
+
+Here:
+
+- Kafka listener observation creates a consumer span.
+- The consumer extracts the incoming trace context.
+- KafkaTemplate creates a producer span for the outgoing payment event.
+- The outgoing event carries the trace context automatically.
+
+## 8. Inventory Service – Kafka Consumer
+
+`InventoryConsumer.java`
+
+java
+
+```java
+
+package com.example.inventory;
+
+import com.example.events.PaymentCompleted;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Service;
+
+@Service
+public class InventoryConsumer {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(InventoryConsumer.class);
+
+    @KafkaListener(topics = "payment-events")
+    public void updateInventory(
+        PaymentCompleted event) {
+
+        log.info(
+            "Received payment event for order: {}",
+            event.orderId()
+        );
+
+        if ("SUCCESS".equals(event.paymentStatus())) {
+
+            log.info("Updating inventory");
+
+            // Inventory update business logic
+
+            log.info("Inventory updated successfully");
+        }
+    }
+}
+```
+
+Now our complete Kafka communication flow is implemented.
+
+## 9. How does automatic trace propagation work?
+
+This is the most important part.
+
+When Order Service publishes an event, Spring Kafka instrumentation injects trace context into the Kafka message headers.
+
+Conceptually, headers contain:
+
+text
+
+```text
+traceparent:
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+
+tracestate:
+(optional vendor-specific tracing information)
+```
+
+When Payment Service receives the event:
+
+1. Kafka listener instrumentation reads the headers.
+2. It extracts the parent trace context.
+3. It creates a new consumer span.
+4. The consumer span is associated with the distributed trace.
+5. When Payment Service publishes another event, its producer span context is injected into the next Kafka message.
+
+You do not need to manually create `traceparent` headers when using correctly configured Spring Kafka and Micrometer Tracing instrumentation.
+
+## 10. Expected distributed trace
+
+In Jaeger or Grafana Tempo, you should be able to inspect a trace containing operations similar to these:
+
+Distributed Kafka trace
+
+Expected flow
+
+Illustrative trace structure
+
+order-service
+
+HTTP POST /orders — server span
+
+Kafka producer
+
+Send order-events
+
+payment-service
+
+Consume order-events
+
+Kafka producer
+
+Send payment-events
+
+inventory-service
+
+Consume payment-events
+
+The exact parent-child or link relationships depend on the instrumentation and messaging semantic conventions. The important thing is that trace context is propagated and the operations can be correlated.
+
+## 11. How to verify Kafka trace headers
+
+You can inspect the Kafka message headers inside a consumer.
+
+For debugging, add this code:
+
+java
+
+```java
+@KafkaListener(topics = "order-events")
+public void processOrder(
+    OrderCreated event,
+    @Headers Map<String, Object> headers) {
+
+    log.info("Order ID: {}", event.orderId());
+
+    headers.forEach((key, value) ->
+        log.info("Kafka Header: {}", key)
+    );
+}
+```
+
+Required imports:
+
+java
+
+```java
+import org.springframework.messaging.handler.annotation.Headers;
+import java.util.Map;
+```
+
+You should be able to find headers such as:
+
+- `traceparent`
+- `tracestate`, when applicable
+- Other application-specific headers
+
+Avoid logging sensitive message-header values in production.
+
+## 12. Run the application
+
+Start Kafka and your three microservices.
+
+Send a request:
+
+bash
+
+```bash
+curl -X POST http://localhost:8081/orders \
+-H "Content-Type: application/json" \
+-d '{
+  "orderId": "ORD101",
+  "amount": 5000
+}'
+```
+
+Expected response:
+
+text
+
+```text
+Order event submitted to Kafka
+```
+
+Open Jaeger:
+
+[Open Jaeger tracing dashboard](<http://localhost:16686?utm_source=chatgpt.com>)
+
+Select the service and find the trace.
+
+For a complete local setup, make sure the Kafka broker, OpenTelemetry Collector and Jaeger are running, and create the `order-events` and `payment-events` topics or enable broker topic auto-creation.
+
+## 13. Common problems when Kafka traces are missing
+
+| Problem | Solution |
+| --- | --- |
+| Trace ID changes | Check Kafka header propagation |
+| Producer span missing | Enable template observation |
+| Consumer span missing | Enable listener observation |
+| Trace not visible | Check sampling configuration |
+| Async trace disconnected | Check context propagation |
+| Export failure | Check OTLP endpoint and Collector |
+| Duplicate spans | Check for overlapping instrumentation |
+
+Important production considerations:
+
+- Use a consistent tracing propagation format, such as W3C Trace Context.
+- Ensure producer and consumer use compatible instrumentation.
+- Configure retries and dead-letter topics for failed messages.
+- Preserve correlation IDs as business metadata separately from trace context.
+- Use idempotent consumers because Kafka may deliver messages more than once.
+- For long-running asynchronous workflows, use span links where appropriate rather than assuming every operation must be a direct child of the original HTTP span.
+
+## 14. Interview-ready answer
+
+If the interviewer asks, "How do you trace asynchronous Kafka communication?", answer:
+
+"In my Spring Boot microservices architecture, I use Micrometer Tracing with OpenTelemetry to trace Kafka communication.
+
+For example, when Order Service publishes an OrderCreated event, Spring Kafka instrumentation automatically injects trace context into Kafka message headers.
+
+When Payment Service consumes that message, the tracing instrumentation extracts the context and creates a consumer span.
+
+After payment processing, Payment Service publishes a PaymentCompleted event. The trace context is propagated again to Inventory Service.
+
+I enable producer and consumer observations using Spring Kafka configuration.
+
+Finally, all spans are exported through the OpenTelemetry Collector to Jaeger or Grafana Tempo.
+
+This allows me to troubleshoot asynchronous communication, identify processing delays, and correlate operations across multiple microservices."
+
+### Quick revision
+
+| Component | Responsibility |
+| --- | --- |
+| Kafka Producer | Publishes events and propagates context |
+| Kafka Consumer | Extracts context and creates consumer spans |
+| Micrometer Tracing | Manages trace and span context |
+| OpenTelemetry | Provides tracing instrumentation and export |
+| Kafka Headers | Carry trace propagation information |
+| MDC | Adds trace information to application logs |
+| Jaeger / Tempo | Visualizes distributed traces |
+
+Remember: HTTP tracing propagates context through HTTP headers; Kafka tracing propagates context through Kafka message headers.
 
 ### Q39. How do you reduce distributed tracing overhead?
 
