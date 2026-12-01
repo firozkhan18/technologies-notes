@@ -892,6 +892,661 @@ This is an illustrative starting point. Actual configuration depends on the agen
 
 The Java agent can instrument many common frameworks automatically, reducing the need to create spans manually. Custom spans are useful for important business operations that automatic instrumentation does not capture.
 
+---
+Q34. How do you implement distributed tracing in Spring Boot?
+
+Distributed tracing in Spring Boot is implemented using OpenTelemetry or Micrometer Tracing to track a single request as it travels across multiple microservices.
+
+It helps identify performance bottlenecks, troubleshoot failures, and understand request flow across distributed applications.
+
+## 1. Add dependencies
+
+For Spring Boot 3.x, we can use Micrometer Tracing with OpenTelemetry.
+
+For Maven, add these dependencies:
+
+xml
+
+```xml
+<dependencies>
+    <!-- Micrometer Tracing -->
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <!-- OTLP exporter -->
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+
+    <!-- Actuator -->
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+</dependencies>
+```
+
+## 2. Configure application properties
+
+Configure the tracing sampling probability and OTLP endpoint.
+
+properties
+
+```properties
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+- Sampling probability `1.0` means 100% of requests are sampled.
+- OTLP endpoint sends tracing data to an OpenTelemetry Collector.
+
+Note: The exact configuration properties depend on the Spring Boot version. For Spring Boot 3.5, the following configuration is suitable.
+
+properties
+
+```properties
+management.tracing.sampling.probability=1.0
+
+management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:4318/v1/traces
+```
+
+Spring Boot's current documentation also provides a dedicated OpenTelemetry starter for newer versions.
+
+Spring Docs
+
++2
+
+## 3. Propagate trace context between microservices
+
+Suppose we have three microservices:
+
+Order Service
+
+Payment Service
+
+Notification Service
+
+Same trace ID propagated across services
+
+When Order Service calls Payment Service, the trace context is propagated through HTTP headers, typically using the W3C `traceparent` header.
+
+Use Spring Boot's auto-configured `RestClient.Builder` or `WebClient.Builder` to ensure automatic trace propagation.
+
+Example:
+
+java
+
+```java
+@Service
+public class PaymentService {
+
+    private final RestClient restClient;
+
+    public PaymentService(RestClient.Builder builder) {
+        this.restClient = builder
+                .baseUrl("http://payment-service")
+                .build();
+    }
+
+    public String makePayment() {
+        return restClient.get()
+                .uri("/payment")
+                .retrieve()
+                .body(String.class);
+    }
+}
+```
+
+## 4. Add custom tracing (optional)
+
+We can create custom spans using Micrometer's `Observation` API.
+
+java
+
+```java
+@Service
+public class OrderService {
+
+    private final ObservationRegistry registry;
+
+    public OrderService(ObservationRegistry registry) {
+        this.registry = registry;
+    }
+
+    public void createOrder() {
+
+        Observation.createNotStarted(
+                "create-order",
+                registry
+        ).observe(() -> {
+            System.out.println("Creating order...");
+        });
+    }
+}
+```
+
+This creates a custom observation that can contribute a trace span.
+
+## 5. Visualize traces
+
+The OpenTelemetry Collector receives the tracing data and exports it to an observability backend, such as Jaeger or Grafana Tempo.
+
+You can visualize:
+
+- Trace ID
+- Span ID
+- Request execution time
+- Service-to-service calls
+- Errors and latency
+
+## Real-world example
+
+Suppose a customer places an order:
+
+| Microservice | Execution time |
+| --- | --- |
+| Order Service | 100 ms |
+| Payment Service | 500 ms |
+| Notification Service | 200 ms |
+| Total | 800 ms |
+
+Distributed tracing helps identify that Payment Service is taking the maximum time.
+
+## Interview-ready answer
+
+"I implement distributed tracing in Spring Boot using Micrometer Tracing integrated with OpenTelemetry.
+
+First, I add the required tracing dependencies and configure the OTLP exporter. Then I configure sampling and use auto-configured RestClient or WebClient builders to propagate trace context between microservices.
+
+I also create custom spans where required and export the tracing data to an OpenTelemetry Collector. Finally, I visualize traces using Jaeger or Grafana Tempo to identify performance bottlenecks, failures, and latency across microservices."
+
+Important interview points:
+
+- Trace ID identifies the complete request.
+- Span ID identifies an individual operation.
+- Context propagation connects spans across services.
+- OpenTelemetry standardizes telemetry collection.
+- Jaeger and Grafana Tempo help visualize distributed traces.
+
+For more details: [Spring Boot official tracing documentation](<https://docs.spring.io/spring-boot/reference/actuator/tracing.html?utm_source=chatgpt.com>).
+
+---
+
+# Distributed tracing using Spring Boot + Docker + OpenTelemetry + Jaeger
+
+Let's build a practical example with two Spring Boot microservices, Docker Compose, OpenTelemetry Collector, and Jaeger.
+
+We will simulate an e-commerce application:
+
+- Order Service: receives customer orders.
+- Payment Service: processes payments.
+- OpenTelemetry Collector: collects tracing data.
+- Jaeger: displays distributed traces.
+
+## 1. Architecture
+
+Client / Postman
+
+POST /orders
+
+Order Service
+
+Spring Boot · Port 8081
+
+Payment Service
+
+Spring Boot · Port 8082
+
+OpenTelemetry Collector
+
+OTLP HTTP · Port 4318
+
+Jaeger UI
+
+View traces · Port 16686
+
+We will use Spring Boot 3.5.x and Micrometer Tracing with the OpenTelemetry bridge. This is a supported Spring Boot integration.
+
+Spring Docs
+
++1
+
+## 2. Project structure
+
+Create the following project:
+
+text
+
+```text
+distributed-tracing/
+│
+├── docker-compose.yml
+├── otel-collector-config.yml
+│
+├── order-service/
+│   ├── Dockerfile
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/order/
+│       │   └── OrderApplication.java
+│       └── resources/
+│           └── application.properties
+│
+└── payment-service/
+    ├── Dockerfile
+    ├── pom.xml
+    └── src/main/
+        ├── java/com/example/payment/
+        │   └── PaymentApplication.java
+        └── resources/
+            └── application.properties
+```
+
+## 3. Order Service
+
+pom.xml
+
+Use Spring Boot 3.5.x and Java 17 or later.
+
+xml
+
+```xml
+<dependencies>
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>micrometer-tracing-bridge-otel</artifactId>
+    </dependency>
+
+    <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+</dependencies>
+```
+
+The parent POM should use the Spring Boot 3.5.x version so dependency versions are managed by Spring Boot.
+
+application.properties
+
+properties
+
+```properties
+spring.application.name=order-service
+server.port=8081
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+For Docker, we will override the endpoint using an environment variable.
+
+OrderApplication.java
+
+java
+
+```java
+package com.example.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+
+@SpringBootApplication
+@RestController
+public class OrderApplication {
+
+    private final RestClient restClient;
+
+    public OrderApplication(RestClient.Builder builder) {
+        this.restClient = builder
+                .baseUrl("http://payment-service:8082")
+                .build();
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+                OrderApplication.class, args);
+    }
+
+    @PostMapping("/orders")
+    public String createOrder() {
+
+        System.out.println("Order created");
+
+        String payment = restClient.get()
+                .uri("/payment")
+                .retrieve()
+                .body(String.class);
+
+        return "Order successful: " + payment;
+    }
+}
+```
+
+Notice that we use the auto-configured `RestClient.Builder`. This allows Spring Boot to propagate trace context automatically.
+
+Spring Docs
+
+## 4. Payment Service
+
+pom.xml
+
+Use the same dependencies as Order Service.
+
+application.properties
+
+properties
+
+```properties
+spring.application.name=payment-service
+server.port=8082
+
+management.tracing.sampling.probability=1.0
+
+management.otlp.tracing.endpoint=http://localhost:4318/v1/traces
+```
+
+PaymentApplication.java
+
+java
+
+```java
+package com.example.payment;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.*;
+
+@SpringBootApplication
+@RestController
+public class PaymentApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(
+                PaymentApplication.class, args);
+    }
+
+    @GetMapping("/payment")
+    public String processPayment() throws InterruptedException {
+
+        System.out.println("Payment processing");
+
+        Thread.sleep(500);
+
+        return "Payment completed";
+    }
+}
+```
+
+Now both services generate tracing information.
+
+## 5. Dockerfile for both services
+
+Create the following Dockerfile inside each service directory.
+
+order-service/Dockerfile
+
+dockerfile
+
+```dockerfile
+FROM maven:3.9-eclipse-temurin-17 AS build
+
+WORKDIR /app
+
+COPY pom.xml .
+COPY src ./src
+
+RUN mvn clean package -DskipTests
+
+FROM eclipse-temurin:17-jre
+
+WORKDIR /app
+
+COPY --from=build /app/target/*.jar app.jar
+
+EXPOSE 8081
+
+ENTRYPOINT ["java", "-jar", "app.jar"]
+```
+
+payment-service/Dockerfile
+
+Use the same Dockerfile, changing `EXPOSE 8081` to `EXPOSE 8082`.
+
+## 6. OpenTelemetry Collector configuration
+
+Create `otel-collector-config.yml`.
+
+yaml
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/jaeger]
+```
+
+Explanation:
+
+- Receiver: accepts trace data from Spring Boot.
+- Processor: batches telemetry data.
+- Exporter: sends traces to Jaeger.
+
+## 7. Docker Compose configuration
+
+Create `docker-compose.yml` in the root directory.
+
+yaml
+
+```yaml
+services:
+
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    ports:
+      - "8081:8081"
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      - payment-service
+      - otel-collector
+
+  payment-service:
+    build: ./payment-service
+    container_name: payment-service
+    ports:
+      - "8082:8082"
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      - otel-collector
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.143.0
+    container_name: otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/jaeger:2.14.0
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+```
+
+The collector uses OTLP gRPC internally to send traces to Jaeger.
+
+## 8. Run the application
+
+Open a terminal in the root project directory.
+
+Step 1: Build and start containers
+
+bash
+
+```bash
+docker compose up --build -d
+```
+
+Step 2: Check running containers
+
+bash
+
+```bash
+docker ps
+```
+
+You should see:
+
+- order-service
+- payment-service
+- otel-collector
+- jaeger
+
+Step 3: Test using Postman or curl
+
+bash
+
+```bash
+curl -X POST http://localhost:8081/orders
+```
+
+Expected response:
+
+text
+
+```text
+Order successful: Payment completed
+```
+
+## 9. View distributed traces in Jaeger
+
+Open the browser:
+
+Jaeger Dashboard
+
+Local
+
+# [http://localhost:16686](<http://localhost:16686?utm_source=chatgpt.com>)
+
+ Open Jaeger UI
+
+In Jaeger:
+
+1. Select the `order-service` service.
+2. Click Find Traces.
+3. Open the latest trace.
+4. You should see the request flow across both services.
+
+Observability: An Introduction
+
+[confluent.io](<https://www.confluent.io/learn/observability/?utm_source=chatgpt.com>)
+
+Expected trace structure:
+
+text
+
+```text
+Trace ID: abc123
+
+Order Service
+    |
+    |---- POST /orders
+    |
+    |---- Payment Service
+              |
+              |---- GET /payment
+              |
+              |---- Payment processing
+```
+
+## 10. What happens internally?
+
+When a customer places an order:
+
+1. Order Service receives the request and creates a trace.
+2. It creates a span for the HTTP request.
+3. The trace context is propagated to Payment Service through HTTP headers.
+4. Payment Service creates a child span belonging to the same trace.
+5. Both services export trace data using OTLP.
+6. OpenTelemetry Collector receives the data and forwards it to Jaeger.
+7. Jaeger displays the complete request timeline.
+
+## 11. Important interview questions
+
+| Question | Answer |
+| --- | --- |
+| What is Trace ID? | Unique ID for the complete request |
+| What is Span ID? | Unique ID for an individual operation |
+| What is OTLP? | OpenTelemetry Protocol |
+| What is Collector? | Receives, processes and exports telemetry |
+| What is Jaeger? | Distributed tracing visualization tool |
+| What is context propagation? | Passing trace context between services |
+| Why use sampling? | To control the amount of tracing data collected |
+
+Useful troubleshooting commands:
+
+bash
+
+```bash
+docker compose logs -f order-service
+
+docker compose logs -f payment-service
+
+docker compose logs -f otel-collector
+```
+
+For production, configure sampling appropriately, secure the collector endpoints, and add health checks and retry policies.
+
+Documentation: [Spring Boot 3.5 tracing documentation](<https://docs.spring.io/spring-boot/3.5/reference/actuator/tracing.html?utm_source=chatgpt.com>) · [Spring Boot observability documentation](<https://docs.spring.io/spring-boot/reference/actuator/observability.html?utm_source=chatgpt.com>).
+
+Interview takeaway: Spring Boot + Micrometer Tracing + OpenTelemetry Collector + Jaeger is a practical combination for implementing and visualizing distributed tracing in Docker-based microservices.
+
 ### Q35. What is OpenTelemetry?
 
 Answer: OpenTelemetry is an open-source observability framework for generating, collecting, and exporting telemetry data.
