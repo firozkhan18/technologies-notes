@@ -1533,3 +1533,150 @@ If your goal is Java developer interviews and DSA, learn in this sequence:
 7. Queue-based DSA problems.
 
 Most important: Understand `ArrayDeque`, `PriorityQueue`, `LinkedList`, `ArrayBlockingQueue`, and `LinkedBlockingQueue` thoroughly. These give you a strong foundation for Java interviews.
+
+---
+# Complete Collection Framework Classification Chart
+
+In Java, the Collection Framework can be classified based on its **data structure, ordering, duplication, synchronization, blocking behavior, capacity, and concurrency support**.
+
+One important distinction: **Blocking, non-blocking, bounded, unbounded, and concurrent** are not five mutually exclusive collection types. They describe different characteristics of collections and concurrent data structures.
+
+## 1. Complete classification chart
+
+| Category | Type | Main characteristics | Java classes / interfaces |
+| --- | --- | --- | --- |
+| **Blocking** | Blocking Queue | Thread waits if queue is empty or full | `ArrayBlockingQueue`, `LinkedBlockingQueue`, `PriorityBlockingQueue`, `DelayQueue`, `SynchronousQueue`, `LinkedTransferQueue` |
+| **Non-blocking** | Non-blocking Queue | Operations generally do not wait for another thread to make progress | `ConcurrentLinkedQueue`, `ConcurrentLinkedDeque` |
+| **Bounded** | Fixed capacity | Maximum capacity is fixed | `ArrayBlockingQueue`, `SynchronousQueue` |
+| **Bounded** | Capacity-limited | Has a specified maximum capacity | `LinkedBlockingQueue` (when capacity is specified) |
+| **Unbounded** | No practical fixed capacity | Can grow dynamically, subject to memory and implementation limits | `PriorityBlockingQueue`, `DelayQueue`, `ConcurrentLinkedQueue`, `ConcurrentLinkedDeque` |
+| **Concurrent** | Thread-safe collections | Designed for concurrent access by multiple threads | `ConcurrentHashMap`, `ConcurrentSkipListMap`, `ConcurrentLinkedQueue`, `CopyOnWriteArrayList` |
+| **Concurrent** | Blocking concurrent collections | Thread-safe collections with waiting operations | `BlockingQueue`, `BlockingDeque` implementations |
+| **Concurrent** | Non-blocking concurrent collections | Thread-safe collections with non-blocking operations | `ConcurrentLinkedQueue`, `ConcurrentLinkedDeque` |
+
+## 2. Blocking collections
+
+Blocking collections make a thread wait when a particular operation cannot proceed immediately.
+
+| Collection | Blocking or waiting condition | Bounded / Unbounded | Ordering |
+| --- | --- | --- | --- |
+| `ArrayBlockingQueue` | Waits when full or empty | Bounded | FIFO |
+| `LinkedBlockingQueue` | Waits when full or empty | Bounded or unbounded (depending on capacity) | FIFO |
+| `PriorityBlockingQueue` | Waits when empty during retrieval | Unbounded | Priority |
+| `DelayQueue` | Waits until an element's delay expires | Unbounded | Delay-based |
+| `SynchronousQueue` | Waits until another thread receives or supplies an element | Zero-capacity handoff | No storage ordering guarantee |
+| `LinkedTransferQueue` | Supports waiting transfer operations | Unbounded | FIFO |
+
+## 3. Non-blocking collections
+
+Non-blocking concurrent collections do not require threads to wait for another thread to perform an operation.
+
+| Collection | Type | Bounded / Unbounded | Ordering | Thread-safe |
+| --- | --- | --- | --- | --- |
+| `ConcurrentLinkedQueue` | Queue | Unbounded | FIFO | Yes |
+| `ConcurrentLinkedDeque` | Deque | Unbounded | Double-ended | Yes |
+
+## 4. Bounded collections
+
+Bounded collections have a specified maximum capacity.
+
+| Collection | Maximum capacity | Blocking? | Thread-safe? |
+| --- | --- | --- | --- |
+| `ArrayBlockingQueue` | Fixed | Yes | Yes |
+| `LinkedBlockingQueue` | Configurable | Yes | Yes |
+| `SynchronousQueue` | 0 stored elements | Yes | Yes |
+| `ArrayDeque` | No fixed capacity limit | No | No |
+| `PriorityQueue` | No fixed capacity limit | No | No |
+
+## 5. Unbounded collections
+
+Unbounded collections do not have a fixed application-level maximum capacity, although they are ultimately limited by available memory and implementation constraints.
+
+| Collection | Type | Blocking? | Thread-safe? |
+| --- | --- | --- | --- |
+| `PriorityBlockingQueue` | Priority Queue | Yes, when empty | Yes |
+| `DelayQueue` | Delay Queue | Yes, when no element is available | Yes |
+| `LinkedBlockingQueue` | FIFO Queue | Yes | Yes |
+| `ConcurrentLinkedQueue` | FIFO Queue | No | Yes |
+| `ConcurrentLinkedDeque` | Deque | No | Yes |
+| `LinkedTransferQueue` | Transfer Queue | Only for waiting transfer operations | Yes |
+| `PriorityQueue` | Priority Queue | No | No |
+| `LinkedList` | List / Deque | No | No |
+
+## 6. Concurrent collections
+
+Concurrent collections are designed to support multiple threads accessing and modifying collections safely.
+
+| Collection | Interface / Type | Blocking / Non-blocking | Bounded / Unbounded |
+| --- | --- | --- | --- |
+| `ConcurrentHashMap` | Concurrent Map | Non-blocking operations (generally) | Unbounded |
+| `ConcurrentSkipListMap` | Concurrent Sorted Map | Non-blocking operations (generally) | Unbounded |
+| `ConcurrentSkipListSet` | Concurrent Sorted Set | Non-blocking operations (generally) | Unbounded |
+| `CopyOnWriteArrayList` | Concurrent List | Non-blocking operations (generally) | Unbounded |
+| `CopyOnWriteArraySet` | Concurrent Set | Non-blocking operations (generally) | Unbounded |
+| `ConcurrentLinkedQueue` | Concurrent Queue | Non-blocking | Unbounded |
+| `ConcurrentLinkedDeque` | Concurrent Deque | Non-blocking | Unbounded |
+| `ArrayBlockingQueue` | Blocking Queue | Blocking | Bounded |
+| `LinkedBlockingQueue` | Blocking Queue | Blocking | Bounded or unbounded |
+| `PriorityBlockingQueue` | Blocking Queue | Blocking retrieval | Unbounded |
+| `DelayQueue` | Blocking Queue | Blocking retrieval | Unbounded |
+| `SynchronousQueue` | Blocking Queue | Blocking handoff | Zero capacity |
+| `LinkedTransferQueue` | Transfer Queue | Supports blocking transfer | Unbounded |
+
+## 7. Quick revision chart
+
+(Important for interviews and exams)
+
+| Feature | Blocking | Non-blocking |
+| --- | --- | --- |
+| Thread waiting | Can wait | Does not wait for another thread to make progress |
+| Empty queue | Retrieval may wait | Retrieval returns immediately |
+| Full queue | Insertion may wait | Depends on implementation; concurrent linked queues grow |
+| Thread-safe | Yes, for these concurrent implementations | Yes, for these concurrent implementations |
+| Examples | `ArrayBlockingQueue`, `LinkedBlockingQueue` | `ConcurrentLinkedQueue`, `ConcurrentLinkedDeque` |
+
+| Feature | Bounded | Unbounded |
+| --- | --- | --- |
+| Capacity | Fixed maximum | No fixed application-level maximum |
+| Memory usage | Capacity-limited | Can grow with elements |
+| Full condition | Can occur | No fixed capacity-full condition |
+| Examples | `ArrayBlockingQueue` | `PriorityBlockingQueue` |
+
+## 8. Important Java interfaces hierarchy
+
+| Interface | Purpose | Important implementations |
+| --- | --- | --- |
+| `Collection` | Root collection interface | List, Set, Queue |
+| `List` | Ordered elements, duplicates allowed | ArrayList, LinkedList, Vector |
+| `Set` | Unique elements | HashSet, LinkedHashSet, TreeSet |
+| `Queue` | Queue-based processing | PriorityQueue, LinkedList |
+| `Deque` | Double-ended queue | ArrayDeque, LinkedList |
+| `BlockingQueue` | Queue with blocking operations | ArrayBlockingQueue, LinkedBlockingQueue |
+| `BlockingDeque` | Double-ended blocking queue | LinkedBlockingDeque |
+| `ConcurrentMap` | Thread-safe map operations | ConcurrentHashMap |
+| `NavigableMap` | Sorted map with navigation operations | TreeMap, ConcurrentSkipListMap |
+| `NavigableSet` | Sorted set with navigation operations | TreeSet, ConcurrentSkipListSet |
+
+**Note****:** `Map` is part of the Java Collections Framework but does not extend the `Collection` interface.
+
+## 9. Most important differences to remember
+
+- **Blocking****:** A thread can wait until an operation becomes possible.
+- **Non-blocking****:** A thread does not wait for another thread to make progress.
+- **Bounded****:** Has a maximum capacity.
+- **Unbounded****:** Does not have a fixed maximum capacity.
+- **Concurrent****:** Supports safe access by multiple threads.
+
+For example:
+
+| Collection | Blocking | Bounded | Concurrent |
+| --- | --- | --- | --- |
+| `ArrayBlockingQueue` | Yes | Yes | Yes |
+| `LinkedBlockingQueue` | Yes | Configurable | Yes |
+| `PriorityBlockingQueue` | Yes | No | Yes |
+| `ConcurrentLinkedQueue` | No | No | Yes |
+| `ConcurrentHashMap` | No | No | Yes |
+| `ArrayList` | No | No | No |
+| `HashMap` | No | No | No |
+
+**Interview tip****:** Remember that blocking and bounded are independent properties. For example, `PriorityBlockingQueue` is blocking but unbounded, while `ArrayBlockingQueue` is both blocking and bounded.
