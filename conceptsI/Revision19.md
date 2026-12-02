@@ -1,3 +1,251 @@
+Below is the **complete Java Queue Family hierarchy Mermaid diagram**, covering all major interfaces, implementation classes, and their inheritance relationships from the Java Collections Framework.
+
+It also includes the important distinction that `BlockingDeque` extends both `Deque` and `BlockingQueue`, while `TransferQueue` extends `BlockingQueue`.
+
+## 1. Complete Java Queue Family Hierarchy
+
+mermaid
+
+```mermaid
+
+classDiagram
+    direction TB
+
+    class Iterable {
+        <<interface>>
+    }
+
+    class Collection {
+        <<interface>>
+    }
+
+    class Queue {
+        <<interface>>
+    }
+
+    class Deque {
+        <<interface>>
+    }
+
+    class BlockingQueue {
+        <<interface>>
+    }
+
+    class BlockingDeque {
+        <<interface>>
+    }
+
+    class TransferQueue {
+        <<interface>>
+    }
+
+    class List {
+        <<interface>>
+    }
+
+    class AbstractCollection {
+        <<abstract class>>
+    }
+
+    class AbstractQueue {
+        <<abstract class>>
+    }
+
+    class AbstractList {
+        <<abstract class>>
+    }
+
+    class AbstractSequentialList {
+        <<abstract class>>
+    }
+
+    class LinkedList {
+        <<class>>
+    }
+
+    class PriorityQueue {
+        <<class>>
+    }
+
+    class ArrayDeque {
+        <<class>>
+    }
+
+    class ArrayBlockingQueue {
+        <<class>>
+    }
+
+    class LinkedBlockingQueue {
+        <<class>>
+    }
+
+    class PriorityBlockingQueue {
+        <<class>>
+    }
+
+    class DelayQueue {
+        <<class>>
+    }
+
+    class SynchronousQueue {
+        <<class>>
+    }
+
+    class LinkedTransferQueue {
+        <<class>>
+    }
+
+    class ConcurrentLinkedQueue {
+        <<class>>
+    }
+
+    class ConcurrentLinkedDeque {
+        <<class>>
+    }
+
+    Iterable <|-- Collection
+
+    Collection <|-- Queue
+    Collection <|-- List
+
+    Queue <|-- Deque
+    Queue <|-- BlockingQueue
+
+    Deque <|-- BlockingDeque
+    BlockingQueue <|-- BlockingDeque
+
+    BlockingQueue <|-- TransferQueue
+
+    Collection <|-- AbstractCollection
+    AbstractCollection <|-- AbstractQueue
+
+    AbstractCollection <|-- AbstractList
+    AbstractList <|-- AbstractSequentialList
+
+    AbstractSequentialList <|-- LinkedList
+
+    AbstractQueue <|-- PriorityQueue
+
+    AbstractQueue <|-- ArrayBlockingQueue
+    AbstractQueue <|-- LinkedBlockingQueue
+    AbstractQueue <|-- PriorityBlockingQueue
+    AbstractQueue <|-- SynchronousQueue
+
+    AbstractQueue <|-- ConcurrentLinkedQueue
+
+    AbstractQueue <|-- DelayQueue
+    AbstractQueue <|-- LinkedTransferQueue
+
+    AbstractCollection <|-- ArrayDeque
+    AbstractCollection <|-- ConcurrentLinkedDeque
+
+    Deque <|.. ArrayDeque
+    Deque <|.. LinkedList
+    Deque <|.. ConcurrentLinkedDeque
+
+    BlockingQueue <|.. ArrayBlockingQueue
+    BlockingQueue <|.. LinkedBlockingQueue
+    BlockingQueue <|.. PriorityBlockingQueue
+    BlockingQueue <|.. DelayQueue
+    BlockingQueue <|.. SynchronousQueue
+
+    TransferQueue <|.. LinkedTransferQueue
+
+    Queue <|.. PriorityQueue
+    Queue <|.. ConcurrentLinkedQueue
+```
+
+## 2. Simplified hierarchy for interview preparation
+
+This version focuses on the interfaces and concrete implementation classes you should remember.
+
+mermaid
+
+```mermaid
+
+flowchart TD
+    A["Iterable"]
+    B["Collection"]
+    C["Queue"]
+
+    A --> B
+    B --> C
+
+    C --> D["Deque"]
+    C --> E["BlockingQueue"]
+    C --> F["PriorityQueue"]
+    C --> G["ConcurrentLinkedQueue"]
+
+    D --> H["ArrayDeque"]
+    D --> I["LinkedList"]
+    D --> J["BlockingDeque"]
+    D --> K["ConcurrentLinkedDeque"]
+
+    E --> L["ArrayBlockingQueue"]
+    E --> M["LinkedBlockingQueue"]
+    E --> N["PriorityBlockingQueue"]
+    E --> O["DelayQueue"]
+    E --> P["SynchronousQueue"]
+    E --> J
+    E --> Q["TransferQueue"]
+
+    Q --> R["LinkedTransferQueue"]
+
+    style A fill:#dbeafe,stroke:#2563eb,color:#111827
+    style B fill:#dbeafe,stroke:#2563eb,color:#111827
+    style C fill:#bfdbfe,stroke:#2563eb,color:#111827
+    style D fill:#dcfce7,stroke:#16a34a,color:#111827
+    style E fill:#fef3c7,stroke:#d97706,color:#111827
+    style Q fill:#fef3c7,stroke:#d97706,color:#111827
+```
+
+## 3. Queue implementation classification
+
+| Implementation | Internal data structure | Thread-safe | Ordering |
+| --- | --- | --- | --- |
+| LinkedList | Doubly linked list | No | FIFO |
+| ArrayDeque | Resizable circular array | No | FIFO / LIFO |
+| PriorityQueue | Binary heap | No | Priority |
+| ArrayBlockingQueue | Array | Yes | FIFO |
+| LinkedBlockingQueue | Linked nodes | Yes | FIFO |
+| PriorityBlockingQueue | Binary heap | Yes | Priority |
+| DelayQueue | Priority heap | Yes | Delay-based |
+| SynchronousQueue | No storage | Yes | Direct handoff |
+| LinkedTransferQueue | Linked nodes | Yes | FIFO |
+| ConcurrentLinkedQueue | Linked nodes | Yes | FIFO |
+| ConcurrentLinkedDeque | Linked nodes | Yes | Both ends |
+
+## 4. Important inheritance relationships to remember
+
+- `Queue` extends `Collection`.
+- `Deque` extends `Queue`.
+- `BlockingQueue` extends `Queue`.
+- `BlockingDeque` extends both `Deque` and `BlockingQueue`.
+- `TransferQueue` extends `BlockingQueue`.
+- `LinkedList` implements both `List` and `Deque`.
+- `ArrayDeque` implements `Deque`.
+- `PriorityQueue` implements `Queue`.
+- `LinkedTransferQueue` implements `TransferQueue`.
+- `ConcurrentLinkedDeque` implements `Deque`.
+
+**Important technical correction****:** `PriorityQueue` and the concurrent queue implementations do not all inherit from `AbstractQueue` in the same way. The first diagram distinguishes class inheritance (solid arrows) from interface implementation (dashed arrows).
+
+Also, `ArrayBlockingQueue`, `LinkedBlockingQueue`, `PriorityBlockingQueue`, `DelayQueue`, `SynchronousQueue`, and `LinkedTransferQueue` are based on `AbstractQueue`, whereas `ArrayDeque` and `ConcurrentLinkedDeque` directly extend `AbstractCollection`.
+
+## 5. Recommended learning order
+
+1. `Queue` – FIFO fundamentals and methods.
+2. `LinkedList` – linked-list implementation.
+3. `ArrayDeque` – circular-array implementation.
+4. `PriorityQueue` – binary heap and priority processing.
+5. `BlockingQueue` – multithreading fundamentals.
+6. `ArrayBlockingQueue` and `LinkedBlockingQueue` – producer-consumer patterns.
+7. `PriorityBlockingQueue` and `DelayQueue` – advanced scheduling.
+8. `SynchronousQueue` and `LinkedTransferQueue` – thread handoff.
+9. `ConcurrentLinkedQueue` and `ConcurrentLinkedDeque` – non-blocking concurrency.
+
+**Interview tip****:** Learn the difference between `Queue`, `Deque`, `BlockingQueue`, and `TransferQueue` first. These four interfaces form the conceptual foundation of the Java Queue family.
+
 # Complete Guide to the Queue Family in Java
 
 Java provides several types of queues through the Java Collections Framework. Each queue is designed for a different purpose, such as normal FIFO processing, priority-based processing, multithreading, or insertion and deletion from both ends.
