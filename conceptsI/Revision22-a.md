@@ -628,3 +628,38 @@ Only during initialization
  Submit answers
 
 Next learning milestone: Deep dive into ConcurrentHashMap source-code internals, especially `putVal()`, `initTable()`, `transfer()`, `ForwardingNode`, `sizeCtl`, and `CounterCell`. These are excellent topics for senior Java developer interviews.
+
+---
+## Java HashMap & ConcurrentHashMap – Quiz Answers
+
+Correct answers1. What happens if two different keys have the same `hashCode()`?
+
+Answer: B. Both can be stored in the same bucket.
+
+2. What is the default HashMap load factor?
+
+Answer: C. `0.75`
+
+3. What does CAS stand for?
+
+Answer: B. Compare-And-Swap.
+
+4. Which internal node helps ConcurrentHashMap during resizing?
+
+Answer: C. ForwardingNode.
+
+5. Can ConcurrentHashMap store null keys?
+
+Answer: C. No.
+
+## Quick revision
+
+| Question | Correct answer |
+| --- | --- |
+| Same hashCode | Both keys can be stored |
+| Default load factor | 0.75 |
+| CAS | Compare-And-Swap |
+| Resizing node | ForwardingNode |
+| Null key in ConcurrentHashMap | Not allowed |
+
+Remember for interviews: HashMap handles collisions using linked lists and Red-Black Trees. ConcurrentHashMap additionally uses CAS, synchronization, volatile fields, and cooperative resizing.
