@@ -323,6 +323,243 @@ flowchart TD
     K -->|No| F
 ```
 
+---
+# How HashMap get() Works Internally in Java
+
+Let's understand step by step with a simple example.
+
+Suppose we have this HashMap:
+
+java
+
+```java
+HashMap<Integer, String> map = new HashMap<>();
+
+map.put(1, "Java");
+map.put(17, "Python");
+map.put(33, "Spring");
+
+System.out.println(map.get(17));
+```
+
+Output:
+
+text
+
+```text
+Python
+```
+
+How does HashMap find `"Python"` internally?
+
+## Step 1. Calculate the hash of the key
+
+When we execute:
+
+java
+
+```java
+map.get(17);
+```
+
+HashMap calls:
+
+java
+
+```java
+17.hashCode();
+```
+
+For Integer 17, the hash code is 17.
+
+Then HashMap calculates the spread hash:
+
+java
+
+```java
+hash = h ^ (h >>> 16);
+```
+
+For this example:
+
+text
+
+```text
+Original hash = 17
+Spread hash   = 17
+```
+
+## Step 2. Calculate the bucket index
+
+HashMap uses this formula:
+
+java
+
+```java
+index = (n - 1) & hash;
+```
+
+Suppose capacity is 16.
+
+text
+
+```text
+Capacity = 16
+n - 1 = 15
+hash = 17
+
+Index = 15 & 17
+      = 1
+```
+
+Therefore, HashMap knows that key 17 is stored in Bucket 1.
+
+## Step 3. Go to the corresponding bucket
+
+HashMap directly accesses Bucket 1 in its internal array.
+
+Remember our previous collision example:
+
+text
+
+```text
+Bucket Array
+
+Bucket 0  --> null
+
+Bucket 1  --> [1, Java]
+                |
+                v
+             [17, Python]
+                |
+                v
+             [33, Spring]
+                |
+                v
+              null
+
+Bucket 2  --> null
+```
+
+HashMap goes directly to Bucket 1.
+
+## Step 4. Compare the hash and key
+
+Now HashMap checks the first node.
+
+First node:
+
+text
+
+```text
+Key = 1
+Value = Java
+```
+
+We are searching for key 17.
+
+It checks:
+
+- Is the hash matching?
+- Is the key equal?
+
+The key is 1, not 17. So it moves to the next node.
+
+## Step 5. Search the LinkedList or Tree
+
+Second node:
+
+text
+
+```text
+Key = 17
+Value = Python
+```
+
+Now the hash and key match.
+
+HashMap finds the requested entry.
+
+It returns:
+
+java
+
+```java
+"Python"
+```
+
+It does not need to search the third node.
+
+If the bucket is a Red-Black Tree instead of a LinkedList, HashMap searches through the tree.
+
+## Step 6. What if the key is not found?
+
+Suppose we execute:
+
+java
+
+```java
+map.get(99);
+```
+
+HashMap calculates the bucket index and searches the corresponding bucket.
+
+If it cannot find key 99, it returns:
+
+java
+
+```java
+null
+```
+
+Note: `null` can also mean the key exists with a null value. Use `containsKey()` to distinguish those cases.
+
+## Complete Mermaid diagram – get() operation
+
+mermaid
+
+```mermaid
+flowchart TD
+    A["map.get(17)"] --> B["Calculate hash using hashCode()"]
+    B --> C["Calculate spread hash"]
+    C --> D["Calculate bucket index"]
+    D --> E["Go to corresponding bucket"]
+    E --> F["Compare hash and key"]
+    F --> G{"Key found?"}
+    G -->|Yes| H["Return value: Python"]
+    G -->|No| I["Search next LinkedList node or Tree"]
+    I --> J{"More nodes available?"}
+    J -->|Yes| F
+    J -->|No| K["Return null"]
+```
+
+## Complete internal flow – remember this
+
+| Step | What happens | Example |
+| --- | --- | --- |
+| 1 | Calculate hash | `17.hashCode()` |
+| 2 | Spread hash | `17` |
+| 3 | Calculate index | `(16-1) & 17 = 1` |
+| 4 | Find bucket | Bucket 1 |
+| 5 | Compare key | 1 \!= 17 |
+| 6 | Move to next node | Find 17 |
+| 7 | Return value | Python |
+
+## Interview-ready answer
+
+If the interviewer asks, "How does HashMap get() work internally?", say:
+
+"When we call get(key), HashMap first calculates the hash code and applies the hash-spreading function. Then it calculates the bucket index using `(n-1) & hash` and goes to that bucket. It compares the hash and key using equals(). If the key is found, it returns the corresponding value. Otherwise, it searches the linked list or Red-Black Tree. If the key is not found, it returns null."
+
+Interview tipRemember the difference:
+
+- `put()` → Insert or update a key-value pair.
+- `get()` → Search for a key and return its value.
+- `remove()` → Find a key and remove its entry.
+
+Most important: HashMap uses `hashCode()` to find the bucket and `equals()` to identify the correct key.
+
+---
 ## 7. How HashMap resizes internally
 
 Default capacity = 16.
