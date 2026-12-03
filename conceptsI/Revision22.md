@@ -636,6 +636,19 @@ Collision nodes are connected through the next reference.
 
 If the bucket becomes sufficiently crowded and capacity conditions are met, HashMap converts the linked list into a Red-Black Tree.
 
+```text
+Bucket 1
+   |
+   v
+[1 | Java | next]
+   |
+   v
+[17 | Python | next]
+   |
+   v
+[33 | Spring | null]
+
+```
 ## 4\. Why does HashMap use Red-Black Tree?
 
 Answer:
