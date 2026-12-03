@@ -1791,3 +1791,186 @@ C. Only with a global lock
  Submit answers
 
 My suggestion: First become confident explaining HashMap, collision handling, `hashCode()` and `equals()`. Then focus on ConcurrentHashMap, CAS, volatile, synchronized and resizing. These concepts form a strong foundation for Java developer interviews.
+
+---
+This is a very good question\! The confusion happens because ConcurrentHashMap's internal architecture changed between Java 7 and Java 8.
+
+Both explanations are correct, but they describe different Java versions.
+
+Let's understand simply.
+
+# 1. Java 7 ConcurrentHashMap – Segment-based architecture
+
+In Java 7, ConcurrentHashMap uses:
+
+- Segment array.
+- Each Segment contains a HashEntry array.
+- Each Segment acts like a small independently locked HashMap.
+
+Think of a Segment as a separate section of the map.
+
+ConcurrentHashMap（1.7版本和1.8版本） - 小L要努力吖 - 博客园
+
+[cnblogs.com](<https://www.cnblogs.com/ljl150/p/12621649.html?utm_source=chatgpt.com>)
+
+### Example
+
+Suppose ConcurrentHashMap has 4 segments.
+
+text
+
+```text
+ConcurrentHashMap
+       |
+       v
+  Segment Array
+  +---------+
+  | Segment0|
+  |---------|
+  | Segment1|
+  |---------|
+  | Segment2|
+  |---------|
+  | Segment3|
+  +---------+
+```
+
+Each segment contains its own bucket array:
+
+text
+
+```text
+Segment 0  --> HashEntry[]
+Segment 1  --> HashEntry[]
+Segment 2  --> HashEntry[]
+Segment 3  --> HashEntry[]
+```
+
+### How locking works in Java 7
+
+Suppose:
+
+- Thread 1 updates Segment 0.
+- Thread 2 updates Segment 2.
+
+Both can work simultaneously because they acquire different segment locks.
+
+But if both threads update Segment 0, one must wait for the other.
+
+Interview point: Java 7 ConcurrentHashMap uses Segment-based locking.
+
+# 2. Java 8 and later – Bucket-based architecture
+
+Java 8 completely changed the internal implementation.
+
+It removed the Segment-based architecture.
+
+Instead, it uses:
+
+- Array of buckets.
+- LinkedList.
+- Red-Black Tree.
+- CAS.
+- synchronized blocks.
+- volatile fields.
+
+Java 8 ConcurrentHashMap Internals: How CAS Killed Segment Locks | by Gaddam.Naveen | Medium
+
+[medium.com](<https://medium.com/%40gaddamnaveen192/java-8-concurrenthashmap-internals-how-cas-killed-segment-locks-652227349d25?utm_source=chatgpt.com>)
+
+### How locking works in Java 8+
+
+Suppose we have:
+
+text
+
+```text
+Bucket Array
+
+Bucket 0
+Bucket 1
+Bucket 2
+Bucket 3
+Bucket 4
+```
+
+- Thread 1 updates Bucket 0.
+- Thread 2 updates Bucket 3.
+
+They can generally work simultaneously.
+
+If two threads update the same occupied bucket, synchronization coordinates their updates.
+
+If the bucket is empty, CAS can be used for insertion.
+
+Interview point: Java 8+ ConcurrentHashMap uses bucket-level synchronization instead of Segment-based locking.
+
+# 3. Java 7 vs Java 8 – Main difference
+
+| Feature | Java 7 | Java 8 and later |
+| --- | --- | --- |
+| Internal structure | Segment array | Node bucket array |
+| Locking | Segment-level locking | Bucket-level synchronization |
+| CAS | Used in some internal operations | Used for empty-bucket insertion and other coordination |
+| Collision handling | LinkedList | LinkedList / Red-Black Tree |
+| Segment class | Yes | No |
+| Red-Black Tree | No | Yes |
+| Resizing | Segment-level resizing | Cooperative table resizing |
+| ForwardingNode | No | Yes |
+
+# 4. Understand the architecture visually
+
+Java 7
+
+Segment-basedtext
+
+```text
+ConcurrentHashMap
+        |
+   Segment Array
+     /  |  \
+   S0   S1   S2
+   |    |    |
+  Table Table Table
+```
+
+Locking happens at Segment level.
+
+Java 8+
+
+Bucket-basedtext
+
+```text
+ConcurrentHashMap
+        |
+    Node Array
+     /  |  \
+    B0  B1  B2
+    |   |   |
+   Node Node Node
+```
+
+Locking happens at bucket level when required.
+
+# 5. Most important interview question
+
+Interviewer: Does ConcurrentHashMap use Segments or an array of buckets?
+
+Your answer should be:
+
+"Before Java 8, ConcurrentHashMap used Segment-based locking. Internally, it maintained an array of Segments, and each Segment contained its own HashEntry array.
+
+From Java 8 onwards, the implementation was redesigned. It removed Segments and uses an array of Node buckets. It uses CAS for inserting into empty buckets and synchronized blocks for coordinating updates to occupied buckets. It also supports LinkedList and Red-Black Tree for collision handling."
+
+# 6. Remember this simple trick
+
+# Java 7 = Segments
+
+# Java 8+ = Buckets + CAS + synchronized
+
+HashMap: Array of buckets in both Java 7 and Java 8+, with implementation differences in collision handling.
+
+ConcurrentHashMap: Segment architecture in Java 7; bucket architecture in Java 8+.
+
+My interview recommendation: Unless the interviewer specifically asks about Java 7, explain the Java 8+ implementation first. It is the modern implementation used in current Java versions.
+
