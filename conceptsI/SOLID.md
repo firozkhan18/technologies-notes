@@ -309,6 +309,7 @@ public class PaymentService {
         }
     }
 }
+```
 ### What is the problem?
 
 Suppose tomorrow we want to introduce Google Pay.
@@ -337,10 +338,10 @@ public interface Payment {
     void pay(double amount);
 }
 ```
-Step 2: Implement CreditCardPayment
+### Step 2: Implement CreditCardPayment
 
 
-java
+```java
 public class CreditCardPayment implements Payment {
 
     @Override
@@ -351,10 +352,11 @@ public class CreditCardPayment implements Payment {
         );
     }
 }
-Step 3: Implement UpiPayment
+```
+### Step 3: Implement UpiPayment
 
 
-java
+```java
 public class UpiPayment implements Payment {
 
     @Override
@@ -365,10 +367,11 @@ public class UpiPayment implements Payment {
         );
     }
 }
-Step 4: Implement PayPalPayment
+```
+### Step 4: Implement PayPalPayment
 
 
-java
+```java
 public class PayPalPayment implements Payment {
 
     @Override
@@ -379,10 +382,11 @@ public class PayPalPayment implements Payment {
         );
     }
 }
-Step 5: Create PaymentService
+```
+### Step 5: Create PaymentService
 
 
-java
+```java
 public class PaymentService {
 
     public void processPayment(
@@ -392,10 +396,11 @@ public class PaymentService {
         payment.pay(amount);
     }
 }
-Step 6: Execute
+```
+### Step 6: Execute
 
 
-java
+```java
 public class Main {
 
     public static void main(String[] args) {
@@ -415,6 +420,7 @@ public class Main {
         service.processPayment(paypal, 3000);
     }
 }
+```
 Output:
 
 
@@ -427,7 +433,7 @@ Now imagine we want to add Google Pay.
 We simply create another implementation.
 
 
-java
+```java
 public class GooglePayPayment implements Payment {
 
     @Override
@@ -438,6 +444,7 @@ public class GooglePayPayment implements Payment {
         );
     }
 }
+``````
 We don't need to modify PaymentService.
 
 OCP achieved
@@ -463,15 +470,16 @@ Spring Boot uses interfaces and dependency injection to make this design practic
 For example:
 
 
-java
+```java
 public interface NotificationService {
 
     void sendNotification(String message);
 }
+```
 Different implementations:
 
 
-java
+```java
 @Service
 public class EmailNotificationService
         implements NotificationService {
@@ -480,8 +488,8 @@ public class EmailNotificationService
         System.out.println("Email: " + message);
     }
 }
-
-java
+```
+```java
 @Service
 public class SmsNotificationService
         implements NotificationService {
@@ -490,11 +498,12 @@ public class SmsNotificationService
         System.out.println("SMS: " + message);
     }
 }
+```
 In a real application, we also need a strategy for selecting the correct implementation, such as Spring qualifiers or a strategy registry.
 
 Interview answer: OCP means we should be able to introduce new functionality by adding new classes or implementations instead of repeatedly modifying existing tested code.
 
-3. L – Liskov Substitution Principle (LSP)
+### 3. L – Liskov Substitution Principle (LSP)
 Child should be replaceable with parent
 What is LSP?
 Objects of a parent class should be replaceable with objects of its child classes without breaking the expected behavior of the application.
@@ -511,7 +520,7 @@ Consider a bird application.
 We create a parent class called Bird.
 
 
-java
+```java
 public class Bird {
 
     public void fly() {
@@ -519,6 +528,7 @@ public class Bird {
         System.out.println("Bird is flying");
     }
 }
+```
 Now create two child classes:
 
 Sparrow.
@@ -526,12 +536,13 @@ Sparrow.
 Penguin.
 
 
-java
+```java
 public class Sparrow extends Bird {
 
 }
+```
 
-java
+```java
 public class Penguin extends Bird {
 
     @Override
@@ -542,10 +553,11 @@ public class Penguin extends Bird {
         );
     }
 }
+```
 Now consider this method:
 
 
-java
+```java
 public class BirdService {
 
     public void makeBirdFly(Bird bird) {
@@ -553,10 +565,11 @@ public class BirdService {
         bird.fly();
     }
 }
+```
 Execute:
 
 
-java
+```java
 public class Main {
 
     public static void main(String[] args) {
@@ -572,6 +585,7 @@ public class Main {
         service.makeBirdFly(penguin);
     }
 }
+```
 Output:
 
 
@@ -643,10 +657,10 @@ public class Penguin extends Bird {
         System.out.println("Penguin is eating");
     }
 }
-Step 5: Create BirdService
+### Step 5: Create BirdService
 
 
-java
+```java
 public class BirdService {
 
     public void feedBird(Bird bird) {
@@ -659,10 +673,11 @@ public class BirdService {
         bird.fly();
     }
 }
-Step 6: Execute
+```
+### Step 6: Execute
 
 
-java
+```java
 public class Main {
 
     public static void main(String[] args) {
@@ -680,6 +695,7 @@ public class Main {
         service.makeBirdFly(sparrow);
     }
 }
+```
 Output:
 
 
@@ -702,13 +718,14 @@ Another real-world example: Payment processing
 Suppose we have a parent class:
 
 
-java
+```java
 public class Payment {
 
     public void refund() {
         System.out.println("Refund processed");
     }
 }
+```
 Now imagine we create a NonRefundablePayment child class that throws an exception when refund() is called.
 
 That child class cannot safely replace the parent wherever refunds are expected.
@@ -716,15 +733,17 @@ That child class cannot safely replace the parent wherever refunds are expected.
 A better design is:
 
 
-java
+```java
 public interface Payment {
     void pay(double amount);
 }
+```
 
-java
+```java
 public interface Refundable {
     void refund(double amount);
 }
+```
 Now only payment types that genuinely support refunds implement Refundable.
 
 Important LSP concept
@@ -746,7 +765,7 @@ Violate the invariants of the parent class.
 
 Interview answer: LSP means a child class should be usable wherever its parent class is expected without changing the correctness of the application. We should design inheritance based on compatible behavior.
 
-4. I – Interface Segregation Principle (ISP)
+### 4. I – Interface Segregation Principle (ISP)
 Small and specific interfaces
 What is ISP?
 A class should not be forced to implement methods that it does not need.
@@ -778,7 +797,7 @@ Bad example – Violating ISP
 Create one large interface:
 
 
-java
+```java
 public interface Machine {
 
     void print();
@@ -787,10 +806,11 @@ public interface Machine {
 
     void fax();
 }
+```
 Now implement a simple printer:
 
 
-java
+```java
 public class Printer implements Machine {
 
     @Override
@@ -815,6 +835,7 @@ public class Printer implements Machine {
         );
     }
 }
+```
 What is the problem?
 
 Our simple printer only supports printing.
@@ -835,31 +856,34 @@ Divide the large interface into smaller interfaces.
 Step 1: Create Print interface
 
 
-java
+```java
 public interface Print {
 
     void print();
 }
+```
 Step 2: Create Scan interface
 
 
-java
+```java
 public interface Scan {
 
     void scan();
 }
-Step 3: Create Fax interface
+```
+### Step 3: Create Fax interface
 
 
-java
+```java
 public interface Fax {
 
     void fax();
 }
-Step 4: Implement SimplePrinter
+```
+### Step 4: Implement SimplePrinter
 
 
-java
+```java
 public class SimplePrinter implements Print {
 
     @Override
@@ -868,10 +892,11 @@ public class SimplePrinter implements Print {
         System.out.println("Printing document");
     }
 }
-Step 5: Implement Scanner
+```
+### Step 5: Implement Scanner
 
 
-java
+```java
 public class DocumentScanner implements Scan {
 
     @Override
@@ -880,10 +905,11 @@ public class DocumentScanner implements Scan {
         System.out.println("Scanning document");
     }
 }
-Step 6: Implement MultiFunctionPrinter
+```
+### Step 6: Implement MultiFunctionPrinter
 
 
-java
+```java
 public class MultiFunctionPrinter
         implements Print, Scan, Fax {
 
@@ -905,6 +931,7 @@ public class MultiFunctionPrinter
         System.out.println("Sending fax");
     }
 }
+```
 How does this follow ISP?
 Class
 
@@ -976,7 +1003,7 @@ Let's understand the problem.
 
 Bad example – Violating DIP
 
-java
+```java
 public class EmailService {
 
     public void sendEmail(String message) {
@@ -986,10 +1013,11 @@ public class EmailService {
         );
     }
 }
+```
 Now OrderService directly creates an EmailService object.
 
 
-java
+```java
 public class OrderService {
 
     private EmailService emailService =
@@ -1004,6 +1032,7 @@ public class OrderService {
         );
     }
 }
+```
 What is the problem?
 
 OrderService directly depends on EmailService.
@@ -1011,8 +1040,9 @@ OrderService directly depends on EmailService.
 If tomorrow we want SMS notifications, we need to modify OrderService.
 
 
-java
+```java
 private SmsService smsService = new SmsService();
+```
 This creates tight coupling.
 
 The high-level business logic is directly dependent on a low-level implementation.
@@ -1022,18 +1052,19 @@ This violates DIP.
 Good example – Following DIP
 Use an abstraction (interface).
 
-Step 1: Create Notification interface
+### Step 1: Create Notification interface
 
 
-java
+```java
 public interface Notification {
 
     void send(String message);
 }
-Step 2: Create EmailService
+```
+### Step 2: Create EmailService
 
 
-java
+```java
 public class EmailService implements Notification {
 
     @Override
@@ -1044,10 +1075,11 @@ public class EmailService implements Notification {
         );
     }
 }
-Step 3: Create SmsService
+```
+### Step 3: Create SmsService
 
 
-java
+```java
 public class SmsService implements Notification {
 
     @Override
@@ -1058,10 +1090,11 @@ public class SmsService implements Notification {
         );
     }
 }
-Step 4: Modify OrderService
+```
+### Step 4: Modify OrderService
 
 
-java
+```java
 public class OrderService {
 
     private final Notification notification;
@@ -1080,17 +1113,19 @@ public class OrderService {
         );
     }
 }
+```
 Notice this constructor:
 
 
-java
+```java
 public OrderService(Notification notification)
+```
 We are passing an interface instead of creating a concrete object inside OrderService.
 
-Step 5: Execute
+### Step 5: Execute
 
 
-java
+```java
 public class Main {
 
     public static void main(String[] args) {
@@ -1103,6 +1138,7 @@ public class Main {
         orderService.placeOrder();
     }
 }
+```
 Output:
 
 
@@ -1112,13 +1148,14 @@ Sending email: Your order has been placed
 Now, if we want SMS notifications:
 
 
-java
+```java
 Notification sms = new SmsService();
 
 OrderService orderService =
         new OrderService(sms);
 
 orderService.placeOrder();
+```
 We don't need to modify OrderService.
 
 DIP achieved
@@ -1128,15 +1165,16 @@ Spring Boot makes this approach easier through Dependency Injection.
 For example:
 
 
-java
+```java
 public interface NotificationService {
 
     void send(String message);
 }
+```
 Implementation:
 
 
-java
+```java
 @Service
 public class EmailNotificationService
         implements NotificationService {
@@ -1147,10 +1185,11 @@ public class EmailNotificationService
         System.out.println("Email: " + message);
     }
 }
+```
 Service class:
 
 
-java
+```java
 @Service
 public class OrderService {
 
@@ -1171,6 +1210,7 @@ public class OrderService {
         );
     }
 }
+```
 Spring automatically injects the implementation into the constructor when there is a single candidate bean.
 
 If multiple implementations exist, use @Qualifier or another selection strategy.
@@ -1200,7 +1240,7 @@ Commonly used to implement DIP
 
 Interview answer: DIP means high-level business logic should depend on abstractions rather than concrete implementations. In Java, we commonly achieve this using interfaces and constructor injection.
 
-6. All Five SOLID Principles – Quick Comparison
+### 6. All Five SOLID Principles – Quick Comparison
 Let's take an e-commerce application as an example.
 
 Principle
@@ -1239,7 +1279,7 @@ Depend on abstractions
 
 Notification interface
 
-How SOLID principles work together
+### How SOLID principles work together
 Let's understand using one practical example: an online payment application.
 
 Online payment architecture
@@ -1261,41 +1301,37 @@ UPI
 
 PayPal
 
-Where do SOLID principles apply?
+### Where do SOLID principles apply?
 
-SRP: Controller, Service, and Repository have separate responsibilities.
+- SRP: Controller, Service, and Repository have separate responsibilities.
+- OCP: Add new payment implementations without modifying PaymentService.
+- LSP: Every Payment implementation must respect the Payment contract.
+- ISP: Keep payment-related interfaces focused instead of creating one huge interface.
+- DIP: PaymentService depends on the Payment interface, not a concrete payment class.
 
-OCP: Add new payment implementations without modifying PaymentService.
-
-LSP: Every Payment implementation must respect the Payment contract.
-
-ISP: Keep payment-related interfaces focused instead of creating one huge interface.
-
-DIP: PaymentService depends on the Payment interface, not a concrete payment class.
-
-7. SOLID Interview Questions and Answers
+### 7. SOLID Interview Questions and Answers
 Here are some frequently asked questions for Java developer interviews.
 
-Q1. What is SOLID?
+### Q1. What is SOLID?
 
 SOLID is a collection of five object-oriented design principles that help us create maintainable, flexible, extensible, and loosely coupled software.
 
-Q2. What is the difference between SRP and OCP?
+### Q2. What is the difference between SRP and OCP?
 
 SRP focuses on separating responsibilities.
 
 OCP focuses on extending functionality without modifying existing code unnecessarily.
 
-Q3. What is the difference between OCP and DIP?
+### Q3. What is the difference between OCP and DIP?
 
 OCP focuses on adding new functionality without changing existing code.
 
 DIP focuses on reducing coupling by depending on abstractions.
 
-Q4. Is inheritance mandatory for LSP?
+### Q4. Is inheritance mandatory for LSP?
 
 LSP is most commonly discussed with inheritance, but the underlying principle applies to subtypes in general, including interface implementations.
 
-Q5. Can a Java class implement multiple interfaces?
+### Q5. Can a Java class implement multiple interfaces?
 
 Yes. Java supports multiple interface
