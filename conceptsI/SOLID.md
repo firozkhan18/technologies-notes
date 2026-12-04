@@ -13,13 +13,9 @@ SOLID is especially important when building applications using Java, Spring Boot
 Let's understand each principle with:
 
 - What it means.
-
 - Why it is needed.
-
 - A bad Java implementation.
-
 - A good Java implementation.
-
 - A real-world example.
 
 ## Common interview questions.
@@ -31,17 +27,15 @@ A class should have only one reason to change.
 
 In simple words:
 
-A class should perform one specific responsibility instead of handling multiple unrelated responsibilities.
+- A class should perform one specific responsibility instead of handling multiple unrelated responsibilities.
 
 For example, consider an e-commerce application.
 
 We have an Order class that performs three operations:
 
-Calculates the order amount.
-
-Saves the order into the database.
-
-Sends an email to the customer.
+- Calculates the order amount.
+- Saves the order into the database.
+- Sends an email to the customer.
 
 This class has three different responsibilities.
 
@@ -69,21 +63,19 @@ public class Order {
     }
 }
 ```
-What is wrong here?
+### What is wrong here?
 
 The Order class is responsible for:
 
-Business logic.
-
-Database operations.
-
-Email communication.
+- Business logic.
+- Database operations.
+- Email communication.
 
 These responsibilities can change independently.
 
 Therefore, this class has multiple reasons to change.
 
-- Good example – Following SRP
+### Good example – Following SRP
 Separate responsibilities into different classes.
 
 ### 1. Order class – Represents order data
@@ -424,10 +416,11 @@ public class Main {
 Output:
 
 
-text
+```text
 Credit Card Payment: 1000.0
 UPI Payment: 2000.0
 PayPal Payment: 3000.0
+```
 Now imagine we want to add Google Pay.
 
 We simply create another implementation.
@@ -464,7 +457,7 @@ GooglePayPayment
 New
 New implementations can be added without changing PaymentService.
 
-OCP in Spring Boot
+### OCP in Spring Boot
 Spring Boot uses interfaces and dependency injection to make this design practical.
 
 For example:
@@ -505,7 +498,7 @@ Interview answer: OCP means we should be able to introduce new functionality by 
 
 ### 3. L – Liskov Substitution Principle (LSP)
 Child should be replaceable with parent
-What is LSP?
+### What is LSP?
 Objects of a parent class should be replaceable with objects of its child classes without breaking the expected behavior of the application.
 
 In simple words:
@@ -514,7 +507,7 @@ If class B extends class A, then wherever we use class A, we should be able to u
 
 This principle is related to inheritance and polymorphism.
 
-Real-world example
+### Real-world example
 Consider a bird application.
 
 We create a parent class called Bird.
@@ -589,13 +582,14 @@ public class Main {
 Output:
 
 
-text
+```text
 Bird is flying
 
 Exception in thread "main"
 UnsupportedOperationException:
 Penguins cannot fly
-What is the problem?
+```
+### What is the problem?
 
 The BirdService expects every Bird to be able to fly.
 
@@ -605,31 +599,33 @@ Although Penguin extends Bird, it cannot properly replace Bird in this particula
 
 This violates LSP.
 
-Good example – Following LSP
+### Good example – Following LSP
 We should design our inheritance hierarchy according to actual behavior.
 
 Instead of putting the fly() method in the parent class, create a separate interface for flying birds.
 
-Step 1: Create Bird class
+### Step 1: Create Bird class
 
 
-java
+```java
 public abstract class Bird {
 
     public abstract void eat();
 }
-Step 2: Create Flyable interface
+```
+### Step 2: Create Flyable interface
 
 
-java
+```java
 public interface Flyable {
 
     void fly();
 }
-Step 3: Create Sparrow
+```
+### Step 3: Create Sparrow
 
 
-java
+```java
 public class Sparrow extends Bird
         implements Flyable {
 
@@ -645,10 +641,11 @@ public class Sparrow extends Bird
         System.out.println("Sparrow is flying");
     }
 }
-Step 4: Create Penguin
+```
+### Step 4: Create Penguin
 
 
-java
+```java
 public class Penguin extends Bird {
 
     @Override
@@ -657,6 +654,7 @@ public class Penguin extends Bird {
         System.out.println("Penguin is eating");
     }
 }
+```
 ### Step 5: Create BirdService
 
 
@@ -699,10 +697,11 @@ public class Main {
 Output:
 
 
-text
+```text
 Sparrow is eating
 Penguin is eating
 Sparrow is flying
+```
 Now:
 
 Both Sparrow and Penguin can be treated as Bird.
@@ -713,7 +712,7 @@ We don't force Penguin to implement flying behavior.
 
 The application doesn't break when using Penguin as a Bird.
 
-LSP achieved
+### LSP achieved
 Another real-world example: Payment processing
 Suppose we have a parent class:
 
@@ -746,7 +745,7 @@ public interface Refundable {
 ```
 Now only payment types that genuinely support refunds implement Refundable.
 
-Important LSP concept
+### Important LSP concept
 LSP is not simply about whether a class compiles or whether inheritance works.
 
 It is about preserving the behavioral contract of the parent type.
@@ -767,14 +766,14 @@ Interview answer: LSP means a child class should be usable wherever its parent c
 
 ### 4. I – Interface Segregation Principle (ISP)
 Small and specific interfaces
-What is ISP?
+### What is ISP?
 A class should not be forced to implement methods that it does not need.
 
 In simple words:
 
 Instead of creating one large interface containing many unrelated methods, create multiple smaller interfaces based on specific responsibilities.
 
-Real-world example
+### Real-world example
 Consider a machine application.
 
 We have different machines:
@@ -793,7 +792,7 @@ A photocopier can print and scan documents.
 
 Let's see a bad implementation.
 
-Bad example – Violating ISP
+### Bad example – Violating ISP
 Create one large interface:
 
 
@@ -836,7 +835,7 @@ public class Printer implements Machine {
     }
 }
 ```
-What is the problem?
+### What is the problem?
 
 Our simple printer only supports printing.
 
@@ -850,7 +849,7 @@ fax()
 
 This violates ISP.
 
-Good example – Following ISP
+### Good example – Following ISP
 Divide the large interface into smaller interfaces.
 
 Step 1: Create Print interface
@@ -932,7 +931,7 @@ public class MultiFunctionPrinter
     }
 }
 ```
-How does this follow ISP?
+### How does this follow ISP?
 Class
 
 Implemented interfaces
@@ -952,7 +951,7 @@ Print, Scan, Fax
 Each class implements only the functionality it actually supports.
 
 ISP achieved
-Difference between SRP and ISP
+### Difference between SRP and ISP
 This is a common interview question.
 
 SRP
@@ -977,9 +976,9 @@ Separates interface contracts
 
 Interview answer: ISP states that clients should not depend on methods they don't use. We achieve this by splitting large interfaces into smaller, more specific interfaces.
 
-5. D – Dependency Inversion Principle (DIP)
+### 5. D – Dependency Inversion Principle (DIP)
 Depend on abstractions, not concrete classes
-What is DIP?
+### What is DIP?
 High-level modules should not depend directly on low-level modules.
 
 Both should depend on abstractions.
@@ -990,7 +989,7 @@ Instead of tightly coupling one class to another concrete class, use interfaces 
 
 This makes applications flexible and easier to test.
 
-Real-world example
+### Real-world example
 Consider an e-commerce application.
 
 An OrderService needs to send notifications after placing an order.
@@ -1001,7 +1000,7 @@ Later, the business wants SMS notifications.
 
 Let's understand the problem.
 
-Bad example – Violating DIP
+### Bad example – Violating DIP
 
 ```java
 public class EmailService {
@@ -1033,7 +1032,7 @@ public class OrderService {
     }
 }
 ```
-What is the problem?
+### What is the problem?
 
 OrderService directly depends on EmailService.
 
@@ -1049,7 +1048,7 @@ The high-level business logic is directly dependent on a low-level implementatio
 
 This violates DIP.
 
-Good example – Following DIP
+### Good example – Following DIP
 Use an abstraction (interface).
 
 ### Step 1: Create Notification interface
@@ -1142,9 +1141,10 @@ public class Main {
 Output:
 
 
-text
+```text
 Order placed successfully
 Sending email: Your order has been placed
+```
 Now, if we want SMS notifications:
 
 
