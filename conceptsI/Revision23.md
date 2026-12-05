@@ -1316,3 +1316,27 @@ To understand these concepts deeply in practical Java development, learn them in
 10. Spring MVC vs Spring WebFlux
 
 The most important takeaway: Don't treat synchronous/asynchronous, sequential/concurrent/parallel, blocking/non-blocking, and bounded/unbounded as competing alternatives. They answer different questions about how a Java application executes, waits, and manages resources.
+
+---
+Here are the answers to questions 1–10 from the explanation:
+
+| No. | Answer |
+| --- | --- |
+| 1 | Synchronous |
+| 2 | Parallel |
+| 3 | Asynchronous and Blocking |
+| 4 | Both worker count and queue capacity |
+| 5 | Concurrency |
+| 6 | No — unbounded queue |
+| 7 | Sequential |
+| 8 | No. Asynchronous execution can still be blocking. |
+| 9 | No. Concurrency and parallelism are different. |
+| 10 | Yes. Multiple tasks can take turns on a single CPU core. |
+
+Questions 8–10 explained:
+
+- Q8: `CompletableFuture` can execute a blocking JDBC query on another thread. The main thread continues, but the worker thread waits.
+- Q9: Concurrency means overlapping progress; parallelism means simultaneous execution.
+- Q10: A single CPU core can switch between multiple threads, allowing concurrent execution without parallel execution.
+
+The interactive quiz contained 7 questions; the additional questions 8–10 are answered above.
