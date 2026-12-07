@@ -1613,6 +1613,1387 @@ Note: The document is formatted as Markdown content, but I couldn't verify or at
 
 ---
 
+# 10 Additional Java Concurrency & API Interview Problems
+
+These are excellent hands-on problems for practicing Java Multithreading, ExecutorService, CompletableFuture, concurrency control, and API orchestration.
+
+Below are the problems with the concepts you should focus on and the expected behavior. Try implementing each one independently before checking a solution.
+
+## Level 1: CompletableFuture and API calls
+
+### 1. Execute five APIs concurrently and collect their responses.
+
+Problem: You have five independent REST APIs. Execute all five simultaneously and collect their responses into a single list.
+
+Expected behavior:
+
+- All five APIs should execute concurrently.
+- Wait until all five complete.
+- Collect all responses.
+- Handle API failures.
+
+Concepts: `CompletableFuture`, `supplyAsync()`, `allOf()`, `join()`.
+
+### 2. Execute three APIs with individual timeouts.
+
+Problem: Execute three APIs concurrently with different timeout limits.
+
+For example:
+
+- API 1: 2 seconds
+- API 2: 3 seconds
+- API 3: 5 seconds
+
+Expected behavior:
+
+- Each API has an independent timeout.
+- One API timing out should not unnecessarily block the others.
+- Return results for successful APIs.
+
+Concepts: `orTimeout()`, `completeOnTimeout()`, `CompletableFuture`.
+
+### 3. Return a fallback response when an API fails.
+
+Problem: Call an external payment service. If the API fails, return a default response instead of propagating the exception.
+
+Example:
+
+java
+
+```java
+CompletableFuture<String> future =
+    CompletableFuture.supplyAsync(() -> callPaymentApi())
+        .exceptionally(ex -> "Payment service unavailable");
+```
+
+Concepts: `exceptionally()`, `handle()`, `completeExceptionally()`.
+
+### 4. Implement retry with exponential backoff.
+
+Problem: An external API occasionally fails. Retry the API call up to three times.
+
+Expected retry intervals:
+
+| Attempt | Delay |
+| --- | --- |
+| 1 | Immediate |
+| 2 | 1 second |
+| 3 | 2 seconds |
+| 4 | 4 seconds |
+
+Expected behavior:
+
+- Retry only for eligible failures.
+- Stop after the maximum number of attempts.
+- Return the successful response.
+- Throw an exception if all attempts fail.
+
+Concepts: `ScheduledExecutorService`, recursion, exponential backoff, exception handling.
+
+## Level 2: Advanced concurrency
+
+### 5. Execute two APIs and return whichever completes successfully first.
+
+Problem: You have two external providers offering the same service. Call both concurrently and return the first successful response.
+
+Expected behavior:
+
+- Start both API calls simultaneously.
+- Return the first successful result.
+- If one fails, wait for the other.
+- If both fail, return an appropriate exception.
+
+Concepts: `CompletableFuture`, `applyToEither()`, `anyOf()`.
+
+Important interview distinction: `anyOf()` returns the first completed future, which may be exceptional. It does not automatically implement first-successful-result behavior.
+
+### 6. Implement parallel processing with a custom thread pool.
+
+Problem: You have 1000 records to process. Instead of creating 1000 threads, process them using a custom thread pool containing five worker threads.
+
+Expected behavior:
+
+- Maximum five tasks execute simultaneously.
+- Remaining tasks wait in a queue.
+- Collect processing results.
+- Shut down the executor gracefully.
+
+Concepts: `ExecutorService`, `ThreadPoolExecutor`, `BlockingQueue`, `Callable`, `Future`.
+
+### 7. Handle partial success when one of three APIs fails.
+
+Problem: Call three independent APIs:
+
+- Customer API
+- Order API
+- Payment API
+
+Suppose the Payment API fails, but the other two succeed.
+
+Expected response:
+
+json
+
+```json
+{
+  "customer": "SUCCESS",
+  "order": "SUCCESS",
+  "payment": "FAILED"
+}
+```
+
+Expected behavior:
+
+- Don't fail the entire orchestration.
+- Preserve successful responses.
+- Capture individual errors.
+- Return a combined response.
+
+Concepts: `CompletableFuture.handle()`, `allOf()`, custom response DTO.
+
+## Level 3: Real-world system design and concurrency
+
+### 8. Implement an API orchestration service.
+
+Problem: Implement a service that calls multiple downstream services and combines their responses into one API response.
+
+Example:
+
+text
+
+```text
+                Client
+                  |
+                  v
+          API Orchestration
+                  |
+         +--------+--------+
+         | | |
+         v v v
+      Customer Product Inventory
+         | | |
+         +--------+--------+
+                  |
+                  v
+          Combined Response
+```
+
+Expected behavior:
+
+- Invoke downstream services concurrently.
+- Apply individual timeouts.
+- Handle partial failures.
+- Provide fallback responses.
+- Log execution time.
+- Return a combined DTO.
+
+Concepts: `CompletableFuture`, `ExecutorService`, DTOs, exception handling, Spring Boot.
+
+### 9. Prevent duplicate concurrent requests for the same resource.
+
+Problem: Multiple users request the same product simultaneously. Avoid making duplicate external API calls for the same product ID while the first request is still running.
+
+Example:
+
+text
+
+```text
+Request 1 --> Product API (product-101)
+Request 2 --> Reuse existing future
+Request 3 --> Reuse existing future
+```
+
+Expected behavior:
+
+- First request triggers the API call.
+- Concurrent requests for the same product reuse its in-flight result.
+- Different product IDs execute independently.
+- Remove completed or failed requests from the in-flight registry.
+
+Concepts: `ConcurrentHashMap`, `computeIfAbsent()`, `CompletableFuture`, thread safety.
+
+This pattern is commonly called Request Coalescing or Single-Flight.
+
+### 10. Implement a timeout with fallback and exception logging.
+
+Problem: An external inventory API may take too long or throw exceptions.
+
+Expected behavior:
+
+- Set a 3-second timeout.
+- Return cached inventory when the API times out.
+- Log timeout exceptions and API failures separately.
+- Return a default response if both the API and cache fail.
+
+Concepts: `orTimeout()`, `exceptionally()`, `handle()`, logging, fallback strategy.
+
+## Recommended implementation order
+
+| Problem | Difficulty | Main Java concept |
+| --- | --- | --- |
+| 1 | Easy | `allOf()` |
+| 2 | Easy–Medium | Timeouts |
+| 3 | Easy | Exception handling |
+| 4 | Medium | Retry and backoff |
+| 5 | Medium | First successful result |
+| 6 | Medium | Custom thread pool |
+| 7 | Medium | Partial failure |
+| 8 | Advanced | API orchestration |
+| 9 | Advanced | Request coalescing |
+| 10 | Advanced | Resilience and fallback |
+
+## Interview practice challenge
+
+Try implementing all 10 problems using Java 17 + Spring Boot + CompletableFuture.
+
+For every problem, make sure you can explain:
+
+1. Why did you choose `CompletableFuture` instead of `Future`?
+2. How do you handle exceptions?
+3. How do you prevent thread pool exhaustion?
+4. How do you handle timeout scenarios?
+5. How do you ensure thread safety?
+6. How would you implement the same solution in a production microservice?
+
+My recommendation: Pay particular attention to problems 5, 7, 8, 9, and 10. They test whether you can apply Java concurrency concepts to real-world distributed systems rather than simply write multithreaded code.
+
+
+On Friday, December 4, 2026, Firoz Khan <mr.firozkhan1980@gmail.com> wrote:
+Yes. Your preparation is already quite comprehensive, but there are some important advanced, tricky and production-level CompletableFuture interview topics still missing.
+
+For a 5–10+ years Java developer or Spring Boot microservices interview, I would add the following.
+
+## 1. Advanced CompletableFuture concepts
+
+### 34. What is CompletionStage?
+
+`CompletionStage` is an interface that represents a stage of an asynchronous computation.
+
+`CompletableFuture` implements both `Future` and `CompletionStage`.
+
+java
+
+```java
+CompletionStage<String> stage =
+    CompletableFuture.supplyAsync(() -> "Java")
+        .thenApply(String::toUpperCase);
+```
+
+### 35. What is completedFuture()?
+
+Creates an already-completed CompletableFuture.
+
+java
+
+```java
+CompletableFuture<String> future =
+    CompletableFuture.completedFuture("Success");
+
+System.out.println(future.join());
+```
+
+Useful when you want to return an already available result asynchronously compatible with an API.
+
+### 36. What is failedFuture()?
+
+Creates an already exceptionally completed future. Available since Java 9.
+
+java
+
+```java
+CompletableFuture<String> future =
+    CompletableFuture.failedFuture(
+        new RuntimeException("Failed")
+    );
+```
+
+### 37. What is getNumberOfDependents()?
+
+Returns an estimate of the number of dependent tasks waiting for completion.
+
+java
+
+```java
+CompletableFuture<String> future =
+    new CompletableFuture<>();
+
+future.thenApply(String::toUpperCase);
+future.thenAccept(System.out::println);
+
+System.out.println(
+    future.getNumberOfDependents()
+);
+```
+
+Useful for monitoring and debugging, not synchronization.
+
+### 38. What is toCompletableFuture()?
+
+Converts a CompletionStage into a CompletableFuture representation.
+
+java
+
+```java
+CompletionStage<String> stage =
+    CompletableFuture.completedFuture("Java");
+
+CompletableFuture<String> future =
+    stage.toCompletableFuture();
+```
+
+### 39. What is the difference between allOf() and sequential execution?
+
+Sequential execution:
+
+java
+
+```java
+CompletableFuture<String> result =
+    CompletableFuture.supplyAsync(() -> "A")
+        .thenCompose(a ->
+            CompletableFuture.supplyAsync(() -> a + "B")
+        );
+```
+
+Parallel execution:
+
+java
+
+```java
+CompletableFuture<String> f1 =
+    CompletableFuture.supplyAsync(() -> "A");
+
+CompletableFuture<String> f2 =
+    CompletableFuture.supplyAsync(() -> "B");
+
+CompletableFuture<String> result =
+    f1.thenCombine(f2, (a, b) -> a + b);
+```
+
+Sequential execution is appropriate for dependent operations; parallel execution is useful for independent operations.
+
+## 2. Tricky interview questions
+
+### 40. Does thenApply() always execute on the same thread?
+
+No.
+
+It may execute on the thread completing the previous stage or on the thread registering the continuation if the previous stage has already completed.
+
+### 41. Does thenApplyAsync() always create a new thread?
+
+No.
+
+It schedules execution using an executor. The executor may reuse existing threads.
+
+### 42. What happens if a CompletableFuture task throws an exception?
+
+The future completes exceptionally.
+
+java
+
+```java
+CompletableFuture<Integer> future =
+    CompletableFuture.supplyAsync(() -> {
+        throw new RuntimeException("Error");
+    });
+```
+
+The exception becomes observable through dependent stages or methods such as `join()`.
+
+### 43. Can we use multiple thenApply() methods?
+
+Yes. Multiple dependent stages can be registered.
+
+java
+
+```java
+CompletableFuture<Integer> future =
+    CompletableFuture.supplyAsync(() -> 10);
+
+CompletableFuture<Integer> f1 =
+    future.thenApply(n -> n * 2);
+
+CompletableFuture<Integer> f2 =
+    future.thenApply(n -> n * 3);
+```
+
+Both depend on the original future. They are not chained to each other.
+
+### 44. What happens if whenComplete() throws an exception?
+
+The dependent stage completes exceptionally with the exception thrown by the callback, even if the original future completed normally.
+
+If the original future was already exceptional, its original exception generally remains the outcome.
+
+### 45. Does cancelling one CompletableFuture cancel dependent futures?
+
+Not automatically.
+
+Cancellation of one future does not automatically propagate to all dependent or related futures.
+
+### 46. Can we use CompletableFuture with REST APIs?
+
+Yes. Spring MVC supports asynchronous return types such as:
+
+java
+
+```java
+@GetMapping("/users")
+public CompletableFuture<User> getUser() {
+    return CompletableFuture.supplyAsync(
+        () -> userService.getUser()
+    );
+}
+```
+
+Spring MVC can handle the asynchronous response without blocking the servlet request thread for the entire computation.
+
+### 47. What is the difference between CompletableFuture and parallelStream()?
+
+| CompletableFuture | Parallel Stream |
+| --- | --- |
+| Explicit asynchronous task composition | Parallel collection processing |
+| Supports callbacks | Uses stream operations |
+| Supports independent service calls | Best suited to data processing |
+| Supports custom executors | Uses ForkJoinPool infrastructure by default |
+| Explicit result composition | Stream-oriented result processing |
+
+## 3. Production-level scenario questions
+
+These are particularly important for senior developers.
+
+| Question | What interviewer expects |
+| --- | --- |
+| How do you prevent thread pool exhaustion? | Bounded executors, queue limits and monitoring |
+| How do you handle slow downstream APIs? | Timeouts and fallback |
+| How do you implement circuit breakers? | Resilience4j |
+| How do you handle partial failures? | Per-service exception handling |
+| How do you propagate tracing context? | Context propagation |
+| How do you propagate security context? | Security context-aware execution |
+| How do you avoid common pool starvation? | Dedicated executors |
+| How do you implement retry with backoff? | Bounded retry and exponential backoff |
+| How do you monitor asynchronous tasks? | Metrics, tracing and logging |
+| How do you prevent memory leaks? | Avoid retaining completed futures and large captured objects unnecessarily |
+
+## 4. CompletableFuture vs Virtual Threads vs Reactive Programming
+
+This is an increasingly important Java interview topic.
+
+| Feature | CompletableFuture | Virtual Threads | WebFlux |
+| --- | --- | --- | --- |
+| Programming style | Asynchronous composition | Synchronous-style blocking | Reactive |
+| Thread management | Executor-based | JVM-managed virtual threads | Event-loop based |
+| Best use | Parallel independent tasks | Blocking I/O workloads | Reactive streaming |
+| Learning curve | Moderate | Low to moderate | Higher |
+| Backpressure | No built-in support | No built-in support | Reactive Streams support |
+
+Important: These technologies are not mutually exclusive. They solve different problems and can be combined where appropriate.
+
+## 5. Additional coding interview problems
+
+Practice implementing these without looking at the solution:
+
+1. Execute five APIs concurrently and collect their responses.
+2. Execute three APIs with individual timeouts.
+3. Return a fallback response when an API fails.
+4. Implement retry with exponential backoff.
+5. Execute two APIs and return whichever completes successfully first.
+6. Implement parallel processing with a custom thread pool.
+7. Handle partial success when one of three APIs fails.
+8. Implement an API orchestration service.
+9. Prevent duplicate concurrent requests for the same resource.
+10. Implement a timeout with fallback and exception logging.
+
+## Final assessment
+
+Comprehensive preparation roadmapYou should now cover these six areas:
+
+1. Core concepts: Future, CompletableFuture, CompletionStage.
+2. Chaining: thenApply, thenCompose, thenCombine.
+3. Threading: Executors, ForkJoinPool, Async methods.
+4. Exception handling: exceptionally, handle, whenComplete.
+5. Advanced methods: Timeout, cancellation, retry, completion.
+6. Production scenarios: Microservices, resilience, monitoring, Virtual Threads.
+
+One important topic not to skip: Understand how CompletableFuture behaves internally when tasks complete, how dependent stages are triggered, and how executors schedule work. This separates someone who memorizes methods from someone who understands asynchronous Java.
+
+---
+
+# Solutions: 10 Java Concurrency & API Interview Problems
+
+Below are interview-ready implementations using Java 17, CompletableFuture, ExecutorService, and Spring Boot-style service methods.
+
+We'll use Java concurrency concepts and focus on:
+
+- Production-oriented implementation.
+- Exception handling.
+- Thread safety.
+- Timeout handling.
+- Real-world API orchestration.
+
+## Common setup
+
+We'll reuse this executor configuration in multiple examples.
+
+java
+
+```java
+@Configuration
+public class ExecutorConfig {
+
+    @Bean
+    public ExecutorService apiExecutor() {
+        return new ThreadPoolExecutor(
+            10,
+            20,
+            60,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(100),
+            Executors.defaultThreadFactory(),
+            new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+    }
+}
+```
+
+This creates a thread pool with:
+
+- 10 core threads.
+- 20 maximum threads.
+- Queue capacity of 100.
+- CallerRunsPolicy for backpressure.
+
+## 1. Execute five APIs concurrently and collect responses
+
+Solution: CompletableFuture + allOf()
+
+java
+
+```java
+@Service
+public class ApiService {
+
+    private final ExecutorService executor;
+
+    public ApiService(ExecutorService apiExecutor) {
+        this.executor = apiExecutor;
+    }
+
+    public List<String> executeFiveApis() {
+
+        CompletableFuture<String> api1 =
+            CompletableFuture.supplyAsync(() -> callApi1(), executor);
+
+        CompletableFuture<String> api2 =
+            CompletableFuture.supplyAsync(() -> callApi2(), executor);
+
+        CompletableFuture<String> api3 =
+            CompletableFuture.supplyAsync(() -> callApi3(), executor);
+
+        CompletableFuture<String> api4 =
+            CompletableFuture.supplyAsync(() -> callApi4(), executor);
+
+        CompletableFuture<String> api5 =
+            CompletableFuture.supplyAsync(() -> callApi5(), executor);
+
+        CompletableFuture<Void> all =
+            CompletableFuture.allOf(
+                api1, api2, api3, api4, api5
+            );
+
+        all.join();
+
+        return List.of(
+            api1.join(),
+            api2.join(),
+            api3.join(),
+            api4.join(),
+            api5.join()
+        );
+    }
+
+    private String callApi1() { return "API1"; }
+    private String callApi2() { return "API2"; }
+    private String callApi3() { return "API3"; }
+    private String callApi4() { return "API4"; }
+    private String callApi5() { return "API5"; }
+}
+```
+
+Interview explanation:
+
+- `supplyAsync()` submits tasks asynchronously.
+- `allOf()` waits for all futures to complete.
+- `join()` retrieves results.
+
+Note: If any future fails, `allOf()` completes exceptionally. For partial success, use `handle()` as shown in problem 7.
+
+## 2. Execute three APIs with individual timeouts
+
+Solution: orTimeout()
+
+java
+
+```java
+public Map<String, String> executeApisWithTimeout() {
+
+    CompletableFuture<String> api1 =
+        CompletableFuture.supplyAsync(
+            () -> callApi1(), executor
+        ).orTimeout(2, TimeUnit.SECONDS);
+
+    CompletableFuture<String> api2 =
+        CompletableFuture.supplyAsync(
+            () -> callApi2(), executor
+        ).orTimeout(3, TimeUnit.SECONDS);
+
+    CompletableFuture<String> api3 =
+        CompletableFuture.supplyAsync(
+            () -> callApi3(), executor
+        ).orTimeout(5, TimeUnit.SECONDS);
+
+    CompletableFuture<Void> all =
+        CompletableFuture.allOf(api1, api2, api3);
+
+    try {
+        all.join();
+    } catch (CompletionException ex) {
+        // Individual futures can still be inspected.
+    }
+
+    Map<String, String> result = new HashMap<>();
+
+    result.put("API1", getResult(api1));
+    result.put("API2", getResult(api2));
+    result.put("API3", getResult(api3));
+
+    return result;
+}
+
+private String getResult(CompletableFuture<String> future) {
+    try {
+        return future.join();
+    } catch (CompletionException ex) {
+        return "FAILED: " + ex.getCause().getMessage();
+    }
+}
+```
+
+Important distinction:
+
+- `orTimeout()` completes the future exceptionally on timeout.
+- It does not guarantee that the underlying HTTP request or blocking task stops.
+- Configure actual HTTP client connection and response timeouts too.
+
+## 3. Return fallback response when API fails
+
+Solution: exceptionally()
+
+java
+
+```java
+public CompletableFuture<String> getPaymentDetails() {
+
+    return CompletableFuture.supplyAsync(
+        () -> callPaymentApi(), executor
+    ).exceptionally(ex -> {
+        System.err.println(
+            "Payment API failed: " + ex.getMessage()
+        );
+
+        return "DEFAULT_PAYMENT_RESPONSE";
+    });
+}
+```
+
+Alternative using `handle()`:
+
+java
+
+```java
+public CompletableFuture<String> getPaymentDetails() {
+
+    return CompletableFuture.supplyAsync(
+        () -> callPaymentApi(), executor
+    ).handle((response, exception) -> {
+
+        if (exception != null) {
+            return "DEFAULT_PAYMENT_RESPONSE";
+        }
+
+        return response;
+    });
+}
+```
+
+Interview difference:
+
+| Method | Purpose |
+| --- | --- |
+| exceptionally() | Recover from an exception |
+| handle() | Handle success and failure |
+| whenComplete() | Observe result without changing it |
+
+## 4. Implement retry with exponential backoff
+
+Solution: ScheduledExecutorService + CompletableFuture
+
+We retry the API call after progressively increasing delays.
+
+java
+
+```java
+public CompletableFuture<String> retryApi(
+        Supplier<String> apiCall,
+        int maxRetries,
+        long delay,
+        ScheduledExecutorService scheduler,
+        Executor executor) {
+
+    CompletableFuture<String> future =
+        CompletableFuture.supplyAsync(apiCall, executor);
+
+    return future.exceptionallyCompose(ex -> {
+
+        if (maxRetries <= 0) {
+            return CompletableFuture.failedFuture(ex);
+        }
+
+        CompletableFuture<String> retryFuture =
+            new CompletableFuture<>();
+
+        scheduler.schedule(() -> {
+            retryApi(
+                apiCall,
+                maxRetries - 1,
+                delay * 2,
+                scheduler,
+                executor
+            ).whenComplete((result, error) -> {
+                if (error != null) {
+                    retryFuture.completeExceptionally(error);
+                } else {
+                    retryFuture.complete(result);
+                }
+            });
+        }, delay, TimeUnit.SECONDS);
+
+        return retryFuture;
+    });
+}
+```
+
+Usage:
+
+java
+
+```java
+ScheduledExecutorService scheduler =
+    Executors.newScheduledThreadPool(2);
+
+CompletableFuture<String> result = retryApi(
+    () -> callExternalApi(),
+    3,
+    1,
+    scheduler,
+    executor
+);
+```
+
+Retry sequence:
+
+text
+
+```text
+Initial API call
+      |
+      v
+    Failed
+      |
+      v
+   Wait 1 sec
+      |
+      v
+    Retry 1
+      |
+      v
+    Failed
+      |
+      v
+   Wait 2 sec
+      |
+      v
+    Retry 2
+      |
+      v
+    Failed
+      |
+      v
+   Wait 4 sec
+      |
+      v
+    Retry 3
+      |
+      v
+ Success / Exception
+```
+
+Interview points:
+
+- `ScheduledExecutorService` schedules delayed execution.
+- `exceptionallyCompose()` allows asynchronous recovery.
+- `delay * 2` implements exponential backoff.
+- Production implementations should retry only transient failures, use a maximum delay, and consider jitter.
+
+Here, `maxRetries = 3` means three retries after the initial attempt.
+
+## 5. Execute two APIs and return whichever completes successfully first
+
+Solution: CompletableFuture + AtomicInteger
+
+This is a slightly tricky interview problem.
+
+`applyToEither()` alone is insufficient because an exceptional completion can interfere with first-successful-result behavior.
+
+java
+
+```java
+public CompletableFuture<String> firstSuccessfulApi() {
+
+    CompletableFuture<String> result =
+        new CompletableFuture<>();
+
+    AtomicInteger failureCount = new AtomicInteger(0);
+
+    AtomicReference<Throwable> lastError =
+        new AtomicReference<>();
+
+    CompletableFuture<String> api1 =
+        CompletableFuture.supplyAsync(
+            () -> callApi1(), executor
+        );
+
+    CompletableFuture<String> api2 =
+        CompletableFuture.supplyAsync(
+            () -> callApi2(), executor
+        );
+
+    List<CompletableFuture<String>> futures =
+        List.of(api1, api2);
+
+    for (CompletableFuture<String> future : futures) {
+
+        future.whenComplete((response, exception) -> {
+
+            if (exception == null) {
+
+                result.complete(response);
+
+            } else {
+
+                lastError.set(exception);
+
+                if (failureCount.incrementAndGet() == 2) {
+                    result.completeExceptionally(lastError.get());
+                }
+            }
+        });
+    }
+
+    return result;
+}
+```
+
+How it works:
+
+- Both APIs execute concurrently.
+- First successful response completes the result.
+- If one API fails, the other is still allowed to succeed.
+- If both fail, the combined future fails.
+
+Note: This returns the first successful response but does not automatically cancel the losing HTTP request.
+
+## 6. Implement parallel processing with a custom thread pool
+
+Problem: Process 1000 records using only five worker threads.
+
+Solution: ThreadPoolExecutor + Callable + Future
+
+java
+
+```java
+public List<String> processRecords(List<String> records)
+        throws InterruptedException, ExecutionException {
+
+    ExecutorService executor =
+        new ThreadPoolExecutor(
+            5,
+            5,
+            0,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(1000)
+        );
+
+    try {
+
+        List<Future<String>> futures = new ArrayList<>();
+
+        for (String record : records) {
+
+            Future<String> future =
+                executor.submit(() -> processRecord(record));
+
+            futures.add(future);
+        }
+
+        List<String> results = new ArrayList<>();
+
+        for (Future<String> future : futures) {
+            results.add(future.get());
+        }
+
+        return results;
+
+    } finally {
+        executor.shutdown();
+    }
+}
+
+private String processRecord(String record) {
+    return "Processed: " + record;
+}
+```
+
+How it works:
+
+text
+
+```text
+             1000 Records
+                  |
+                  v
+             Task Queue
+                  |
+        +---------+---------+
+        | | |
+        v v v
+     Thread 1 Thread 2 Thread 3
+        | | |
+        +---------+---------+
+                  |
+             Thread 4
+                  |
+             Thread 5
+```
+
+Only five tasks execute simultaneously.
+
+Interview points:
+
+- `submit()` returns a Future.
+- `get()` waits for task completion.
+- `shutdown()` stops accepting new tasks.
+- `ThreadPoolExecutor` controls concurrency.
+
+Production consideration: For large workloads, use bounded queues, rejection policies, graceful shutdown with `awaitTermination()`, and avoid retaining thousands of Future objects unnecessarily.
+
+## 7. Handle partial success when one of three APIs fails
+
+Solution: handle() + allOf()
+
+First, create a response DTO.
+
+java
+
+```java
+public class ApiResponse {
+
+    private String status;
+    private String data;
+    private String error;
+
+    public ApiResponse(
+            String status,
+            String data,
+            String error) {
+        this.status = status;
+        this.data = data;
+        this.error = error;
+    }
+
+    // Getters and setters
+}
+```
+
+Implementation:
+
+java
+
+```java
+public Map<String, ApiResponse> executeThreeApis() {
+
+    CompletableFuture<ApiResponse> customer =
+        CompletableFuture.supplyAsync(
+            () -> callCustomerApi(), executor
+        ).handle((response, ex) -> {
+
+            if (ex != null) {
+                return new ApiResponse(
+                    "FAILED", null, ex.getMessage()
+                );
+            }
+
+            return new ApiResponse(
+                "SUCCESS", response, null
+            );
+        });
+
+    CompletableFuture<ApiResponse> order =
+        CompletableFuture.supplyAsync(
+            () -> callOrderApi(), executor
+        ).handle((response, ex) -> {
+
+            if (ex != null) {
+                return new ApiResponse(
+                    "FAILED", null, ex.getMessage()
+                );
+            }
+
+            return new ApiResponse(
+                "SUCCESS", response, null
+            );
+        });
+
+    CompletableFuture<ApiResponse> payment =
+        CompletableFuture.supplyAsync(
+            () -> callPaymentApi(), executor
+        ).handle((response, ex) -> {
+
+            if (ex != null) {
+                return new ApiResponse(
+                    "FAILED", null, ex.getMessage()
+                );
+            }
+
+            return new ApiResponse(
+                "SUCCESS", response, null
+            );
+        });
+
+    CompletableFuture.allOf(
+        customer, order, payment
+    ).join();
+
+    Map<String, ApiResponse> result = new HashMap<>();
+
+    result.put("customer", customer.join());
+    result.put("order", order.join());
+    result.put("payment", payment.join());
+
+    return result;
+}
+```
+
+Why does this work?
+
+`handle()` converts both successful and failed API calls into normal `ApiResponse` objects.
+
+Therefore:
+
+- Customer failure doesn't affect Order.
+- Order failure doesn't affect Payment.
+- `allOf()` waits for all three normalized futures.
+- All three results are returned.
+
+This is a common microservice aggregation pattern.
+
+## 8. Implement an API orchestration service
+
+Problem: Call Customer, Product, and Inventory APIs concurrently and combine the results.
+
+This is one of the most important real-world Spring Boot interview problems.
+
+### Step 1: Create response DTO
+
+java
+
+```java
+public class DashboardResponse {
+
+    private String customer;
+    private String product;
+    private String inventory;
+
+    public DashboardResponse(
+            String customer,
+            String product,
+            String inventory) {
+        this.customer = customer;
+        this.product = product;
+        this.inventory = inventory;
+    }
+
+    // Getters and setters
+}
+```
+
+### Step 2: Implement orchestration service
+
+java
+
+```java
+@Service
+public class DashboardService {
+
+    private final Executor executor;
+
+    public DashboardService(Executor apiExecutor) {
+        this.executor = apiExecutor;
+    }
+
+    public DashboardResponse getDashboard() {
+
+        CompletableFuture<String> customerFuture =
+            CompletableFuture.supplyAsync(
+                () -> customerApi(), executor
+            ).completeOnTimeout(
+                "Customer Default",
+                3,
+                TimeUnit.SECONDS
+            ).exceptionally(
+                ex -> "Customer Service Failed"
+            );
+
+        CompletableFuture<String> productFuture =
+            CompletableFuture.supplyAsync(
+                () -> productApi(), executor
+            ).completeOnTimeout(
+                "Product Default",
+                3,
+                TimeUnit.SECONDS
+            ).exceptionally(
+                ex -> "Product Service Failed"
+            );
+
+        CompletableFuture<String> inventoryFuture =
+            CompletableFuture.supplyAsync(
+                () -> inventoryApi(), executor
+            ).completeOnTimeout(
+                "Inventory Default",
+                3,
+                TimeUnit.SECONDS
+            ).exceptionally(
+                ex -> "Inventory Service Failed"
+            );
+
+        CompletableFuture.allOf(
+            customerFuture,
+            productFuture,
+            inventoryFuture
+        ).join();
+
+        return new DashboardResponse(
+            customerFuture.join(),
+            productFuture.join(),
+            inventoryFuture.join()
+        );
+    }
+
+    private String customerApi() {
+        return "Customer Data";
+    }
+
+    private String productApi() {
+        return "Product Data";
+    }
+
+    private String inventoryApi() {
+        return "Inventory Data";
+    }
+}
+```
+
+### Step 3: Create REST controller
+
+java
+
+```java
+@RestController
+@RequestMapping("/dashboard")
+public class DashboardController {
+
+    private final DashboardService service;
+
+    public DashboardController(DashboardService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public DashboardResponse getDashboard() {
+        return service.getDashboard();
+    }
+}
+```
+
+Execution flow:
+
+Dashboard API
+
+Customer
+
+Parallel call
+
+Product
+
+Parallel call
+
+Inventory
+
+Parallel call
+
+Combine responses
+
+DashboardResponse
+
+Important production considerations:
+
+- Configure actual HTTP connection and response timeouts.
+- Use a dedicated executor for downstream calls.
+- Add circuit breakers for repeatedly failing dependencies.
+- Record latency and error metrics.
+- Avoid blocking the application's request threads longer than necessary.
+
+## 9. Prevent duplicate concurrent requests for the same resource
+
+Problem: If 100 users request the same product simultaneously, only one external API call should execute.
+
+Solution: ConcurrentHashMap + CompletableFuture
+
+This pattern is called Request Coalescing.
+
+java
+
+```java
+@Service
+public class ProductService {
+
+    private final Executor executor;
+
+    private final Map<String, CompletableFuture<String>> inFlight =
+        new ConcurrentHashMap<>();
+
+    public ProductService(Executor apiExecutor) {
+        this.executor = apiExecutor;
+    }
+
+    public CompletableFuture<String> getProduct(String productId) {
+
+        CompletableFuture<String> candidate =
+            new CompletableFuture<>();
+
+        CompletableFuture<String> existing =
+            inFlight.putIfAbsent(productId, candidate);
+
+        if (existing != null) {
+            return existing;
+        }
+
+        CompletableFuture.supplyAsync(
+            () -> callProductApi(productId),
+            executor
+        ).whenComplete((response, exception) -> {
+
+            if (exception != null) {
+                candidate.completeExceptionally(exception);
+            } else {
+                candidate.complete(response);
+            }
+
+            inFlight.remove(productId, candidate);
+        });
+
+        return candidate;
+    }
+
+    private String callProductApi(String productId) {
+        System.out.println("Calling external API: " + productId);
+        return "Product Details: " + productId;
+    }
+}
+```
+
+### How it works
+
+text
+
+```text
+Request 1: product-101
+       |
+       v
+  putIfAbsent()
+       |
+       v
+  API is called
+       |
+       +--------------------+
+       | |
+Request 2 Request 3
+product-101 product-101
+       | |
+       +---------+----------+
+                 |
+                 v
+        Reuse existing Future
+                 |
+                 v
+         Same API response
+```
+
+For a different product ID, a separate API call executes.
+
+Important interview points:
+
+- `ConcurrentHashMap` provides thread-safe map operations.
+- `putIfAbsent()` ensures only one request wins for a given key.
+- Other callers reuse the existing future.
+- `remove(key, candidate)` prevents removing a newer future accidentally.
+- Failed futures are also removed, allowing subsequent requests to retry.
+
+This implementation handles concurrent in-flight requests. It does not cache completed responses.
+
+## 10. Implement timeout with fallback and exception logging
+
+Problem: Inventory API takes longer than three seconds. Return cached inventory. If cache also fails, return a default response.
+
+Solution: CompletableFuture + completeOnTimeout + exceptionally
+
+java
+
+```java
+@Service
+public class InventoryService {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(InventoryService.class);
+
+    private final Executor executor;
+
+    public InventoryService(Executor apiExecutor) {
+        this.executor = apiExecutor;
+    }
+
+    public CompletableFuture<String> getInventory() {
+
+        return CompletableFuture.supplyAsync(
+            () -> callInventoryApi(), executor
+        )
+        .orTimeout(3, TimeUnit.SECONDS)
+
+        .exceptionally(ex -> {
+---
+
+
 CompletableFuture in Java – In-Depth Explanation with Real-Time Scenarios and Interview Questions
 CompletableFuture is one of the most important topics for Java 8+, Spring Boot, Microservices, and backend developer interviews.
 
