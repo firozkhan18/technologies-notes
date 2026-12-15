@@ -8289,3 +8289,1271 @@ This gives you two security layers:
 My recommendation: For a Java/Spring Boot microservices interview, focus especially on implementing a JWT Resource Server, understanding OAuth 2.0 Client Credentials flow for service-to-service access, and configuring mTLS with certificate-based authentication.
 
 These three topics together are very useful in enterprise architecture discussions.
+
+
+---
+
+Complete Spring Boot Microservices Project – Real-Time Production Scenarios
+
+We'll build a complete, runnable microservices reference application covering all 56 real-world interview scenarios in your list.
+
+This will be an actual project with Java source files, Maven dependencies, database schemas, Kafka configuration, Redis caching, Docker, Kubernetes manifests, monitoring, and automated tests.
+
+I'll use the following architecture and make the services independently deployable.
+
+1. Technology stack
+
+Technology | Version
+Java | 21
+Spring Boot | 3.4.5
+Spring Cloud | 2024.0.x
+Spring Data JPA | Spring Boot managed
+PostgreSQL | 16
+Redis | 7
+Apache Kafka | 3.8+
+Resilience4j | 2.2.0
+Micrometer | Spring Boot managed
+Prometheus | 2.x
+Grafana | 11.x
+OpenTelemetry | Java agent
+Docker | Compose
+Kubernetes | Deployment + HPA
+Testing | JUnit 5 + Mockito + Testcontainers
+Load testing | k6
+
+2. Microservices architecture
+
+Client / Load Generator
+
+10,000 RPS load-testing scenario
+
+Spring Cloud API Gateway
+
+Routing · Authentication · Rate limiting
+
+Product Service
+
+CRUD · Redis · JPA
+
+Order Service
+
+Transactions · Saga
+
+Inventory Service
+
+Stock · Concurrency
+
+Notification Service
+
+Kafka consumers · DLQ
+
+Kafka
+
+Event communication
+
+Redis
+
+Distributed caching
+
+PostgreSQL
+
+Separate service databases
+
+Observability
+
+Prometheus · Grafana · Tracing
+
+Service responsibilities
+
+Service | Port | Database
+API Gateway | 8080 | None
+Product Service | 8081 | product_db
+Order Service | 8082 | order_db
+Inventory Service | 8083 | inventory_db
+Notification Service | 8084 | notification_db
+
+Each service owns its database. Other services communicate through APIs or Kafka events, not by directly querying another service's tables.
+
+3. Complete project folder structure
+
+text
+
+realtime-microservices/
+│
+├── docker-compose.yml
+├── pom.xml
+├── README.md
+│
+├── api-gateway/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/gateway/
+│       │   ├── GatewayApplication.java
+│       │   ├── config/
+│       │   ├── filter/
+│       │   └── exception/
+│       └── resources/application.yml
+│
+├── product-service/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/product/
+│       │   ├── ProductApplication.java
+│       │   ├── controller/
+│       │   ├── service/
+│       │   ├── repository/
+│       │   ├── entity/
+│       │   ├── dto/
+│       │   ├── config/
+│       │   ├── exception/
+│       │   └── cache/
+│       └── resources/application.yml
+│
+├── order-service/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/order/
+│       │   ├── OrderApplication.java
+│       │   ├── controller/
+│       │   ├── service/
+│       │   ├── entity/
+│       │   ├── repository/
+│       │   ├── client/
+│       │   ├── saga/
+│       │   ├── event/
+│       │   └── config/
+│       └── resources/application.yml
+│
+├── inventory-service/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/inventory/
+│       │   ├── InventoryApplication.java
+│       │   ├── controller/
+│       │   ├── service/
+│       │   ├── entity/
+│       │   ├── repository/
+│       │   ├── consumer/
+│       │   └── config/
+│       └── resources/application.yml
+│
+├── notification-service/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/example/notification/
+│       │   ├── NotificationApplication.java
+│       │   ├── consumer/
+│       │   ├── service/
+│       │   └── config/
+│       └── resources/application.yml
+│
+├── monitoring/
+│   ├── prometheus.yml
+│   └── grafana/
+│
+├── load-test/
+│   └── product-load-test.js
+│
+└── k8s/
+    ├── namespace.yml
+    ├── deployments.yml
+    ├── services.yml
+    ├── hpa.yml
+    └── configmap.yml
+
+PART 1 – Project foundation and infrastructure
+
+4. Root Maven configuration
+
+realtime-microservices/pom.xml
+
+xml
+
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>realtime-microservices</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>api-gateway</module>
+        <module>product-service</module>
+        <module>order-service</module>
+        <module>inventory-service</module>
+        <module>notification-service</module>
+    </modules>
+
+    <properties>
+        <java.version>21</java.version>
+        <spring-boot.version>3.4.5</spring-boot.version>
+        <spring-cloud.version>2024.0.1</spring-cloud.version>
+        <resilience4j.version>2.2.0</resilience4j.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+</project>
+
+
+5. Docker infrastructure
+
+This starts PostgreSQL databases, Redis, Kafka, Prometheus and Grafana.
+
+docker-compose.yml
+
+yaml
+
+
+services:
+
+  product-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: product_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - product-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  order-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: order_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - order-data:/var/lib/postgresql/data
+
+  inventory-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5435:5432"
+    volumes:
+      - inventory-data:/var/lib/postgresql/data
+
+  notification-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5436:5432"
+    volumes:
+      - notification-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+  kafka:
+    image: apache/kafka:3.9.0
+    hostname: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+
+volumes:
+  product-data:
+  order-data:
+  inventory-data:
+  notification-data:
+
+
+monitoring/prometheus.yml
+
+yaml
+
+
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: product-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['product-service:8081']
+
+  - job_name: order-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['order-service:8082']
+
+  - job_name: inventory-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['inventory-service:8083']
+
+  - job_name: notification-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['notification-service:8084']
+
+
+The service hostnames above are intended for a shared Docker network when the applications are containerized. For local IDE execution, use localhost and the mapped database/Redis/Kafka ports.
+
+PART 2 – Product Service
+
+This service demonstrates:
+
+- High-throughput REST APIs.
+- Redis distributed caching.
+- Database indexing.
+- HikariCP tuning.
+- Pagination.
+- Optimized JPA queries.
+- Async execution.
+- Circuit breaker.
+- API latency metrics.
+
+6. Product Service pom.xml
+
+product-service/pom.xml
+
+xml
+
+
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.example</groupId>
+        <artifactId>realtime-microservices</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>product-service</artifactId>
+
+    <dependencies>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-cache</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+            <version>${resilience4j.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
+
+
+7. Product application
+
+ProductApplication.java
+
+java
+
+
+package com.example.product;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.scheduling.annotation.EnableAsync;
+
+@SpringBootApplication
+@EnableCaching
+@EnableAsync
+public class ProductApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(ProductApplication.class, args);
+    }
+}
+
+
+8. Product entity
+
+entity/Product.java
+
+java
+
+
+package com.example.product.entity;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+
+@Entity
+@Table(name = "products",
+       indexes = {
+           @Index(name = "idx_product_category",
+                  columnList = "category"),
+           @Index(name = "idx_product_name",
+                  columnList = "name")
+       })
+public class Product {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 150)
+    private String name;
+
+    @Column(nullable = false, length = 100)
+    private String category;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
+
+    @Column(nullable = false)
+    private Integer stock;
+
+    @Version
+    private Long version;
+
+    private Instant createdAt;
+
+    @PrePersist
+    public void prePersist() {
+        createdAt = Instant.now();
+    }
+
+    public Long getId() { return id; }
+    public String getName() { return name; }
+    public String getCategory() { return category; }
+    public BigDecimal getPrice() { return price; }
+    public Integer getStock() { return stock; }
+    public Long getVersion() { return version; }
+    public Instant getCreatedAt() { return createdAt; }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
+    public void setPrice(BigDecimal price) {
+        this.price = price;
+    }
+
+    public void setStock(Integer stock) {
+        this.stock = stock;
+    }
+}
+
+
+@Version implements optimistic locking. It prevents two concurrent updates from silently overwriting each other.
+
+9. DTO classes
+
+dto/ProductRequest.java
+
+java
+
+
+package com.example.product.dto;
+
+import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
+
+public record ProductRequest(
+    @NotBlank
+    @Size(max = 150)
+    String name,
+
+    @NotBlank
+    @Size(max = 100)
+    String category,
+
+    @NotNull
+    @DecimalMin("0.01")
+    BigDecimal price,
+
+    @NotNull
+    @Min(0)
+    Integer stock
+) {}
+
+
+dto/ProductResponse.java
+
+java
+
+
+package com.example.product.dto;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+public record ProductResponse(
+    Long id,
+    String name,
+    String category,
+    BigDecimal price,
+    Integer stock,
+    Instant createdAt
+) {}
+
+
+10. Product repository
+
+repository/ProductRepository.java
+
+java
+
+
+package com.example.product.repository;
+
+import com.example.product.entity.Product;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.*;
+
+public interface ProductRepository
+        extends JpaRepository<Product, Long> {
+
+    Page<Product> findByCategory(
+        String category,
+        Pageable pageable
+    );
+
+    @Query("""
+        SELECT p FROM Product p
+        WHERE p.price BETWEEN :min AND :max
+        """)
+    Page<Product> findByPriceRange(
+        @Param("min") java.math.BigDecimal min,
+        @Param("max") java.math.BigDecimal max,
+        Pageable pageable
+    );
+
+    @Modifying
+    @Query("""
+        UPDATE Product p
+        SET p.stock = p.stock + :quantity
+        WHERE p.id = :id
+        """)
+    int updateStock(
+        @Param("id") Long id,
+        @Param("quantity") int quantity
+    );
+}
+
+
+11. Product exception
+
+exception/ProductNotFoundException.java
+
+java
+
+
+package com.example.product.exception;
+
+public class ProductNotFoundException
+        extends RuntimeException {
+
+    public ProductNotFoundException(Long id) {
+        super("Product not found: " + id);
+    }
+}
+
+
+exception/GlobalExceptionHandler.java
+
+java
+
+
+package com.example.product.exception;
+
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.*;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ProductNotFoundException.class)
+    public ResponseEntity<?> notFound(Exception ex) {
+        return ResponseEntity.status(404).body(
+            Map.of("error", ex.getMessage())
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<?> validation(
+            MethodArgumentNotValidException ex) {
+
+        return ResponseEntity.badRequest().body(
+            Map.of(
+                "error", "Validation failed",
+                "details", ex.getBindingResult()
+                    .getFieldErrors()
+                    .stream()
+                    .map(e -> e.getField() + ": "
+                        + e.getDefaultMessage())
+                    .toList()
+            )
+        );
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<?> conflict(Exception ex) {
+        return ResponseEntity.status(409).body(
+            Map.of("error", "Concurrent modification. Retry.")
+        );
+    }
+}
+
+
+12. Redis configuration
+
+config/CacheConfig.java
+
+java
+
+
+package com.example.product.config;
+
+import org.springframework.cache.CacheManager;
+import org.springframework.context.annotation.*;
+import org.springframework.data.redis.cache.*;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+
+import java.time.Duration;
+
+@Configuration
+public class CacheConfig {
+
+    @Bean
+    public CacheManager cacheManager(
+            RedisConnectionFactory factory) {
+
+        RedisCacheConfiguration defaults =
+            RedisCacheConfiguration.defaultCacheConfig()
+                .entryTtl(Duration.ofMinutes(5))
+                .disableCachingNullValues();
+
+        return RedisCacheManager.builder(factory)
+            .cacheDefaults(defaults)
+            .withCacheConfiguration(
+                "products",
+                defaults.entryTtl(Duration.ofMinutes(10))
+            )
+            .withCacheConfiguration(
+                "productPages",
+                defaults.entryTtl(Duration.ofMinutes(2))
+            )
+            .build();
+    }
+}
+
+
+13. Async thread pool
+
+config/AsyncConfig.java
+
+java
+
+
+package com.example.product.config;
+
+import org.springframework.context.annotation.*;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
+import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
+
+@Configuration
+public class AsyncConfig {
+
+    @Bean("productExecutor")
+    public Executor productExecutor() {
+
+        ThreadPoolTaskExecutor executor =
+            new ThreadPoolTaskExecutor();
+
+        executor.setCorePoolSize(10);
+        executor.setMaxPoolSize(30);
+        executor.setQueueCapacity(200);
+        executor.setThreadNamePrefix("product-worker-");
+
+        executor.setRejectedExecutionHandler(
+            new ThreadPoolExecutor.AbortPolicy()
+        );
+
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+
+        executor.initialize();
+        return executor;
+    }
+}
+
+
+These values are starting points, not universal production settings. Tune them against CPU, downstream capacity, queue wait time and load-test results.
+
+14. Product service
+
+service/ProductService.java
+
+java
+
+
+package com.example.product.service;
+
+import com.example.product.dto.*;
+import com.example.product.entity.Product;
+import com.example.product.exception.ProductNotFoundException;
+import com.example.product.repository.ProductRepository;
+
+import org.springframework.cache.annotation.*;
+import org.springframework.data.domain.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ProductService {
+
+    private final ProductRepository repository;
+
+    public ProductService(ProductRepository repository) {
+        this.repository = repository;
+    }
+
+    @Transactional
+    @CacheEvict(
+        value = {"products", "productPages"},
+        allEntries = true
+    )
+    public ProductResponse create(ProductRequest request) {
+
+        Product product = new Product();
+        product.setName(request.name());
+        product.setCategory(request.category());
+        product.setPrice(request.price());
+        product.setStock(request.stock());
+
+        return toResponse(repository.save(product));
+    }
+
+    @Cacheable(value = "products", key = "#id")
+    public ProductResponse getById(Long id) {
+
+        Product product = repository.findById(id)
+            .orElseThrow(() ->
+                new ProductNotFoundException(id));
+
+        return toResponse(product);
+    }
+
+    @Cacheable(
+        value = "productPages",
+        key = "#page + '-' + #size + '-' + #category"
+    )
+    public Page<ProductResponse> getAll(
+            int page, int size, String category) {
+
+        Pageable pageable = PageRequest.of(
+            page,
+            size,
+            Sort.by("id").descending()
+        );
+
+        Page<Product> result =
+            category == null || category.isBlank()
+                ? repository.findAll(pageable)
+                : repository.findByCategory(category, pageable);
+
+        return result.map(this::toResponse);
+    }
+
+    @Transactional
+    @CacheEvict(
+        value = {"products", "productPages"},
+        allEntries = true
+    )
+    public ProductResponse update(
+            Long id, ProductRequest request) {
+
+        Product product = repository.findById(id)
+            .orElseThrow(() ->
+                new ProductNotFoundException(id));
+
+        product.setName(request.name());
+        product.setCategory(request.category());
+        product.setPrice(request.price());
+        product.setStock(request.stock());
+
+        return toResponse(repository.save(product));
+    }
+
+    @Transactional
+    @CacheEvict(
+        value = {"products", "productPages"},
+        allEntries = true
+    )
+    public void delete(Long id) {
+
+        if (!repository.existsById(id)) {
+            throw new ProductNotFoundException(id);
+        }
+
+        repository.deleteById(id);
+    }
+
+    private ProductResponse toResponse(Product p) {
+        return new ProductResponse(
+            p.getId(),
+            p.getName(),
+            p.getCategory(),
+            p.getPrice(),
+            p.getStock(),
+            p.getCreatedAt()
+        );
+    }
+}
+
+
+15. Product REST controller
+
+controller/ProductController.java
+
+java
+
+
+package com.example.product.controller;
+
+import com.example.product.dto.*;
+import com.example.product.service.ProductService;
+
+import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/products")
+public class ProductController {
+
+    private final ProductService service;
+
+    public ProductController(ProductService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    public ResponseEntity<ProductResponse> create(
+            @Valid @RequestBody ProductRequest request) {
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(service.create(request));
+    }
+
+    @GetMapping("/{id}")
+    public ProductResponse getById(@PathVariable Long id) {
+        return service.getById(id);
+    }
+
+    @GetMapping
+    public Page<ProductResponse> getAll(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String category) {
+
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                "Invalid pagination parameters"
+            );
+        }
+
+        return service.getAll(page, size, category);
+    }
+
+    @PutMapping("/{id}")
+    public ProductResponse update(
+            @PathVariable Long id,
+            @Valid @RequestBody ProductRequest request) {
+
+        return service.update(id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long id) {
+
+        service.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+
+
+16. Product service application configuration
+
+product-service/src/main/resources/application.yml
+
+yaml
+
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: product-service
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/product_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+
+    hikari:
+      pool-name: ProductPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: 6379
+      timeout: 2s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      percentiles:
+        http.server.requests: 0.50,0.95,0.99
+
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    root: INFO
+    com.example.product: DEBUG
+    org.hibernate.SQL: WARN
+
+
+17. Product API testing
+
+Start the infrastructure:
+
+bash
+
+docker compose up -d
+
+Build the product service:
+
+bash
+
+mvn -pl product-service -am clean package
+
+Run it:
+
+bash
+
+mvn -pl product-service spring-boot:run
+
+Test the APIs:
+
+Create product
+
+http
+
+POST http://localhost:8081/api/products
+Content-Type: application/json
+
+json
+
+{
+  "name": "Laptop",
+  "category": "Electronics",
+  "price": 75000,
+  "stock": 100
+}
+
+Get product
+
+http
+
+GET http://localhost:8081/api/products/1
+
+Get paginated products
+
+http
+
+GET http://localhost:8081/api/products?page=0&size=20
+
+Filter by category
+
+http
+
+GET http://localhost:8081/api/products?category=Electronics
+
+Update product
+
+http
+
+PUT http://localhost:8081/api/products/1
+
+Delete product
+
+http
+
+DELETE http://localhost:8081/api/products/1
+
+Prometheus metrics
+
+http
+
+GET http://localhost:8081/actuator/prometheus
+
+18. Mapping the 56 questions to implementations
+
+This is how the complete codebase will address your original question list.
+
+Question numbers | Implementation
+1–8 | Load balancing, caching, profiling, metrics, k6
+9–16 | ExecutorService, bounded pools, locking, optimistic locking
+17–24 | HikariCP, Hibernate, SQL indexes, batch processing
+25–30 | Redis TTL, eviction, distributed cache, stampede protection
+31–38 | OpenFeign/WebClient, Resilience4j, Saga
+39–44 | Kafka idempotency, retry, DLQ, ordering, consumer lag
+45–51 | Actuator, Prometheus, Grafana, tracing, profiling
+52–56 | Docker, Kubernetes, HPA, probes, rolling deployments
+
+19. Remaining code delivery
+
+The following implementations are still required to complete the five-service repository. They are not included in the source above yet.
+
+Implementation checklist
+
+In progress
+
+API Gateway
+
+Routing, rate limiting, authentication, load balancing
+
+Order Service
+
+Order CRUD, Feign client, transaction management
+
+Inventory Service
+
+Pessimistic locking, optimistic locking, stock reservation
+
+Kafka integration
+
+Producer, consumer, retry topics, DLQ, idempotency
+
+Saga pattern
+
+Order, inventory and payment compensation
+
+Resilience
+
+Circuit breaker, retry, timeout, bulkhead
+
+Performance
+
+10K RPS load testing, p95/p99, profiling
+
+Monitoring
+
+Prometheus, Grafana dashboards, tracing
+
+Testing
+
+JUnit, Mockito, Testcontainers, concurrency tests
+
+Deployment
+
+Dockerfiles, Kubernetes, HPA, rolling updates
+
+Important: The source above is the Product Service installment, not yet the complete five-service application. The root Maven build will become runnable after the remaining module directories and their POMs are added. Production deployment also requires externalized secrets, secured endpoints, and appropriately configured Kafka replication.
+
+My recommended implementation order is:
+
+1. API Gateway
+2. Order Service
+3. Inventory Service
+4. Kafka event-driven communication
+5. Saga distributed transaction
+6. Resilience4j
+7. Performance and concurrency testing
+8. Prometheus, Grafana and tracing
+9. Docker and Kubernetes
+10. Complete integration testing
+
+The final goal is one complete Maven multi-module repository that can be started using Docker Compose and tested end-to-end, rather than separate disconnected examples.
